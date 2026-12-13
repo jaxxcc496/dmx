@@ -78,6 +78,15 @@ class DmxViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(universe = _state.value.universe.changed(channel, value))
     }
     fun blackout() { _state.value = _state.value.copy(universe = DmxUniverse()) }
+
+    fun setRgbChannels(redChannel: Int, greenChannel: Int, blueChannel: Int, red: Int, green: Int, blue: Int) {
+        var universe = _state.value.universe
+        if (redChannel in 1..512) universe = universe.changed(redChannel, red)
+        if (greenChannel in 1..512) universe = universe.changed(greenChannel, green)
+        if (blueChannel in 1..512) universe = universe.changed(blueChannel, blue)
+        _state.value = _state.value.copy(universe = universe)
+    }
+
     fun flash(channel: Int, pressed: Boolean) = setChannel(channel, if (pressed) 255 else 0)
 
     fun saveLook(look: SavedLook) {
