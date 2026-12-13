@@ -191,7 +191,7 @@ private fun DmxStudioApp(
                                 color = if (state.connected) accent else Color(0xFFFFC078),
                                 fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        IconButton(onClick = { tab = if (smartHome) 6 else 5 }) {
+                        IconButton(onClick = { tab = if (smartHome) 7 else 5 }) {
                             Icon(Icons.Default.Settings, "Instellingen", tint = accent)
                         }
                         Spacer(Modifier.width(6.dp))
@@ -203,7 +203,7 @@ private fun DmxStudioApp(
                 NavigationBar(containerColor = Panel) {
                     navItems.forEachIndexed { index, label ->
                         val destination = if (smartHome) {
-                            if (index == 0) 0 else 6
+                            if (index == 0) 0 else 7
                         } else index
                         NavigationBarItem(selected = tab == destination, onClick = { tab = destination },
                             icon = { Icon(navIcons[index], null) },
@@ -212,7 +212,7 @@ private fun DmxStudioApp(
                 }
             },
             floatingActionButton = {
-                if ((smartHome && tab != 6) || (!smartHome && tab != 5)) {
+                if ((smartHome && tab != 7) || (!smartHome && tab != 5)) {
                     FloatingActionButton(onClick = { vm.blackout() },
                         containerColor = Color(0xFFB63D4A), contentColor = Color.White) {
                         Icon(Icons.Default.PowerSettingsNew, contentDescription = "Blackout")
@@ -225,7 +225,7 @@ private fun DmxStudioApp(
                     when (tab) {
                         0 -> SmartHomeScreen(state, accent,
                             onColors = { tab = 1 }, onFixtures = { tab = 2 },
-                            onScenes = { tab = 3 }, onChannels = { tab = 4 }, onUsb = { tab = 5 })
+                            onScenes = { tab = 3 }, onChannels = { tab = 4 }, onUsb = { tab = 5 }, onLightShow = { tab = 6 })
                         1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
                             red, { red = it }, green, { green = it }, blue, { blue = it },
                             lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
@@ -234,6 +234,7 @@ private fun DmxStudioApp(
                         3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
                         4 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
                         5 -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
+                        6 -> LightShowScreen(state, vm)
                         else -> SettingsScreen(interfaceMode, { interfaceMode = it; prefs.edit().putString("interface_mode", it).apply(); tab = 0 },
                             themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() },
                             Bg, Panel, Accent, Subtle,
@@ -274,7 +275,8 @@ private fun SmartHomeScreen(
     onFixtures: () -> Unit,
     onScenes: () -> Unit,
     onChannels: () -> Unit,
-    onUsb: () -> Unit
+    onUsb: () -> Unit,
+    onLightShow: () -> Unit
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 900.dp
@@ -321,6 +323,21 @@ private fun SmartHomeScreen(
                                 state.outputName, state.refreshRate.toString() + " Hz",
                                 Icons.Default.Usb, Color(0xFF72B8FF), Modifier.weight(1f), onUsb)
                         }
+                    }
+                }
+            }
+            item {
+                Card(onClick = onLightShow, modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF30264A)),
+                    shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.AutoAwesome, null, tint = Color(0xFFD0B7FF), modifier = Modifier.size(34.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Lichtshow-modus", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                            Text("5 automatische shows • start en stop wanneer jij wilt", color = Color(0xFFC8BCE0), fontSize = 12.sp)
+                        }
+                        Icon(Icons.Default.ChevronRight, null, tint = Color.White)
                     }
                 }
             }
