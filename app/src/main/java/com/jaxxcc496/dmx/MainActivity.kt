@@ -21,6 +21,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import kotlinx.coroutines.delay
@@ -131,7 +133,11 @@ class MainActivity : ComponentActivity() {
         var status by remember { mutableStateOf("Niet verbonden") }
         var connected by remember { mutableStateOf(false) }
         var channels by remember { mutableStateOf(IntArray(512)) }
-        var startAddress by remember { mutableIntStateOf(1) }
+        var redChannel by remember { mutableIntStateOf(1) }
+        var greenChannel by remember { mutableIntStateOf(2) }
+        var blueChannel by remember { mutableIntStateOf(3) }
+        var manualChannel by remember { mutableIntStateOf(1) }
+        var manualValue by remember { mutableFloatStateOf(0f) }
         var master by remember { mutableFloatStateOf(1f) }
         var red by remember { mutableFloatStateOf(255f) }
         var green by remember { mutableFloatStateOf(0f) }
@@ -159,9 +165,9 @@ class MainActivity : ComponentActivity() {
             green = g.coerceIn(0f, 255f)
             blue = b.coerceIn(0f, 255f)
             val next = channels.copyOf()
-            next[startAddress - 1] = (red * dimmer).toInt()
-            next[startAddress] = (green * dimmer).toInt()
-            next[startAddress + 1] = (blue * dimmer).toInt()
+            next[redChannel - 1] = (red * dimmer).toInt()
+            next[greenChannel - 1] = (green * dimmer).toInt()
+            next[blueChannel - 1] = (blue * dimmer).toInt()
             channels = next
         }
 
@@ -200,11 +206,16 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("RGB-LAMP — LIVE KLEUR", style = MaterialTheme.typography.titleMedium)
                             Box(Modifier.fillMaxWidth().height(70.dp).background(Color(red / 255f, green / 255f, blue / 255f)))
-                            Text("Startadres: $startAddress")
-                            Slider(startAddress.toFloat(), { startAddress = it.toInt().coerceIn(1, 510); applyRgb(red, green, blue) }, valueRange = 1f..510f, steps = 508)
-                            ColorSlider("Rood", red, { applyRgb(it, green, blue) }, Color.Red)
-                            ColorSlider("Groen", green, { applyRgb(red, it, blue) }, Color.Green)
-                            ColorSlider("Blauw", blue, { applyRgb(red, green, it) }, Color.Blue)
+                            Text("Kies zelf welk DMX-kanaal elke kleur gebruikt (1–512).", color = Color.LightGray)
+                            ChannelNumberInput("DMX-kanaal ROOD", redChannel, { redChannel = it; applyRgb(red, green, blue) })
+                            ColorSlider("ROOD", red, { applyRgb(it, green, blue) }, Color(0xFFFF5C62))
+                            ChannelNumberInput("DMX-kanaal GROEN", greenChannel, { greenChannel = it; applyRgb(red, green, blue) })
+                            ColorSlider("GROEN", green, { applyRgb(red, it, blue) }, Color(0xFF54D68B))
+                            ChannelNumberInput("DMX-kanaal BLAUW", blueChannel, { blueChannel = it; applyRgb(red, green, blue) })
+                            ColorSlider("BLAUW", blue, { applyRgb(red, green, it) }, Color(0xFF579BFF))
+                            if (setOf(redChannel, greenChannel, blueChannel).size != 3) {
+                                Text("Kies drie verschillende kanalen voor RGB.", color = Color(0xFFFFB74D))
+                            }
                             Text("Master dimmer: ${(master * 100).toInt()}%")
                             Slider(master, { master = it; applyRgb(red, green, blue, it) }, valueRange = 0f..1f)
                             Text("Kleurenknoppen", style = MaterialTheme.typography.titleSmall)
@@ -243,19 +254,19 @@ class MainActivity : ComponentActivity() {
                     }
                     Card {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("DMX-KANALEN", style = MaterialTheme.typography.titleMedium)
-                            Text("De eerste 16 kanalen worden live bijgewerkt.")
-                            (0 until 16).forEach { index ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("CH ${index + 1}", Modifier.width(55.dp))
-                                    Slider(channels[index].toFloat(), { value ->
-                                        val copy = channels.copyOf()
-                                        copy[index] = value.toInt()
-                                        channels = copy
-                                    }, Modifier.weight(1f), valueRange = 0f..255f)
-                                    Text(channels[index].toString(), Modifier.width(32.dp))
-                                }
-                            }
+                            Text("HANDMATIG DMX-KANAAL", style = MaterialTheme.typography.titleMedium)
+                            Text("Selecteer één kanaal uit 1 t/m 512 en verander alleen dat kanaal.", color = Color.LightGray)
+                            ChannelNumberInput("Geselecteerd kanaal", manualChannel, {
+                                manualChannel = it
+                                manualValue = channels[it - 1].toFloat()
+                            })
+                            Text("Waarde: ${manualValue.toInt()} / 255")
+                            Slider(manualValue, {
+                                manualValue = it
+                                val copy = channels.copyOf()
+                                copy[manualChannel - 1] = it.toInt()
+                                channels = copy
+                            }, valueRange = 0f..255f)
                         }
                     }
                     Button(onClick = {
@@ -266,6 +277,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+
+    @Composable
+    private fun ChannelNumberInput(label: String, value: Int, onValue: (Int) -> Unit) {
+        var text by remember(value) { mutableStateOf(value.toString()) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { raw ->
+                val digits = raw.filter { it.isDigit() }.take(3)
+                text = digits
+                digits.toIntOrNull()?.let { if (it in 1..512) onValue(it) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(label) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+        )
     }
 
     @Composable
