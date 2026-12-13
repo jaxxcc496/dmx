@@ -126,6 +126,9 @@ private fun DmxStudioApp(
     var red by remember { mutableFloatStateOf(235f) }
     var green by remember { mutableFloatStateOf(245f) }
     var blue by remember { mutableFloatStateOf(255f) }
+    var redChannel by remember { mutableStateOf("1") }
+    var greenChannel by remember { mutableStateOf("2") }
+    var blueChannel by remember { mutableStateOf("3") }
     var opalIntensity by remember { mutableFloatStateOf(.72f) }
     var opalSoftness by remember { mutableFloatStateOf(.68f) }
     var opalShimmer by remember { mutableFloatStateOf(.12f) }
@@ -179,7 +182,7 @@ private fun DmxStudioApp(
                 when (tab) {
                     0 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
                     1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
-                        red, { red = it }, green, { green = it }, blue, { blue = it },
+                        red, { red = it }, green, { green = it }, blue, { blue = it }, redChannel, { redChannel = it }, greenChannel, { greenChannel = it }, blueChannel, { blueChannel = it },
                         lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
                         opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
                     2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it },
@@ -205,50 +208,34 @@ private fun PanelCard(title: String, subtitle: String? = null, content: @Composa
 
 @Composable
 private fun ChannelsScreen(state: DmxUiState, vm: DmxViewModel, search: String, setSearch: (String) -> Unit) {
-    val bank = state.selectedBank
-    val first = bank * 16 + 1
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    val first = state.selectedBank * 16 + 1
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
-            PanelCard("512 DMX-KANALEN", "Kies een bank en bedien elk kanaal afzonderlijk.") {
+            PanelCard("DMX-KANALEN", "Tik op een kanaalknop om het kanaal te selecteren. Geen faders meer.") {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(search, setSearch, Modifier.weight(1f), label = { Text("Ga naar kanaal (1–512)") },
-                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(search, setSearch, Modifier.weight(1f), label = { Text("Kanaal 1–512") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
                     Spacer(Modifier.width(8.dp))
-                    Button(onClick = { search.toIntOrNull()?.let { vm.setBank((it.coerceIn(1,512)-1)/16) } }) { Text("Ga") }
+                    Button(onClick = { search.toIntOrNull()?.let { vm.setBank((it.coerceIn(1,512)-1)/16) } }) { Text("ZOEK") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("1–16", "17–32", "33–48", "49–64").forEachIndexed { i, label ->
-                        FilterChip(selected = bank == i, onClick = { vm.setBank(i) }, label = { Text(label) })
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { vm.setBank((bank - 1).coerceAtLeast(0)) }) { Text("←") }
-                    Text("Bank ${bank + 1}  •  kanalen $first–${(first + 15).coerceAtMost(512)}", Modifier.weight(1f).align(Alignment.CenterVertically), color = Subtle)
-                    OutlinedButton(onClick = { vm.setBank((bank + 1).coerceAtMost(31)) }) { Text("→") }
+                    OutlinedButton(onClick = { vm.setBank((state.selectedBank - 1).coerceAtLeast(0)) }) { Text("←") }
+                    Text("Bank ${state.selectedBank+1} • CH $first–${(first+15).coerceAtMost(512)}", Modifier.weight(1f).align(Alignment.CenterVertically), color = Subtle)
+                    OutlinedButton(onClick = { vm.setBank((state.selectedBank + 1).coerceAtMost(31)) }) { Text("→") }
                 }
             }
         }
-        items((first..(first + 15).coerceAtMost(512)).toList()) { channel ->
+        items((first..(first+15).coerceAtMost(512)).toList()) { channel ->
             val value = state.universe[channel]
-            PanelCard("CH ${channel.toString().padStart(3,'0')}", "Waarde $value / 255  •  ${(value * 100 / 255)}%") {
-                Slider(value.toFloat(), { vm.setChannel(channel, it.toInt()) }, valueRange = 0f..255f)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { vm.setChannel(channel, 0) }) { Text("ZERO") }
-                    Spacer(Modifier.width(8.dp))
-                    var flashHeld by remember(channel) { mutableStateOf(false) }
-                    Button(
-                        onClick = {},
-                        modifier = Modifier.pointerInput(channel) {
-                            detectTapGestures(onPress = {
-                                flashHeld = true; vm.flash(channel, true)
-                                tryAwaitRelease()
-                                flashHeld = false; vm.flash(channel, false)
-                            })
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = if (flashHeld) Accent else Color(0xFF263747))
-                    ) { Text("FLASH", color = if (flashHeld) Color.Black else Color.White) }
-                    Spacer(Modifier.weight(1f))
-                    Text("$value", color = Accent, fontWeight = FontWeight.Bold)
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("KANAAL $channel", fontWeight = FontWeight.Bold)
+                        Text("Waarde $value / 255  •  ${value*100/255}%", color = Subtle, fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = { vm.setChannel(channel, 0) }) { Text("0") }
+                    Spacer(Modifier.width(5.dp))
+                    Button(onClick = { vm.setChannel(channel, 255) }) { Text("255") }
                 }
             }
         }
@@ -258,7 +245,7 @@ private fun ChannelsScreen(state: DmxUiState, vm: DmxViewModel, search: String, 
 @Composable
 private fun ColorsScreen(
     state: DmxUiState, vm: DmxViewModel, fixture: FixturePatch?, selectedFixture: String, setFixture: (String) -> Unit,
-    red: Float, setRed: (Float) -> Unit, green: Float, setGreen: (Float) -> Unit, blue: Float, setBlue: (Float) -> Unit,
+    red: Float, setRed: (Float) -> Unit, green: Float, setGreen: (Float) -> Unit, blue: Float, setBlue: (Float) -> Unit,\n    redChannel: String, setRedChannel: (String) -> Unit, greenChannel: String, setGreenChannel: (String) -> Unit, blueChannel: String, setBlueChannel: (String) -> Unit,
     name: String, setName: (String) -> Unit, intensity: Float, setIntensity: (Float) -> Unit,
     softness: Float, setSoftness: (Float) -> Unit, shimmer: Float, setShimmer: (Float) -> Unit
 ) {
@@ -269,15 +256,21 @@ private fun ColorsScreen(
                 else state.fixtures.forEach { f ->
                     FilterChip(selected = fixture?.id == f.id, onClick = { setFixture(f.id) }, label = { Text("${f.name} • CH ${f.startChannel} • ${f.mode}") })
                 }
+                Text("KANAALKEUZE • kies zelf waar elke kleur naartoe gaat", color = Subtle)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(redChannel, setRedChannel, Modifier.weight(1f), label = { Text("Rood CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(greenChannel, setGreenChannel, Modifier.weight(1f), label = { Text("Groen CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    OutlinedTextField(blueChannel, setBlueChannel, Modifier.weight(1f), label = { Text("Blauw CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
                 Box(Modifier.fillMaxWidth().height(64.dp).background(Color(red/255f, green/255f, blue/255f), RoundedCornerShape(14.dp)))
                 Text("ROOD  ${red.toInt()}", color = Color(0xFFFF7777))
-                Slider(red, setRed, valueRange = 0f..255f)
+                Slider(red, { v -> setRed(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, v.toInt(), green.toInt(), blue.toInt()) }, valueRange = 0f..255f)
                 Text("GROEN  ${green.toInt()}", color = Color(0xFF70E49A))
-                Slider(green, setGreen, valueRange = 0f..255f)
+                Slider(green, { v -> setGreen(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, red.toInt(), v.toInt(), blue.toInt()) }, valueRange = 0f..255f)
                 Text("BLAUW  ${blue.toInt()}", color = Color(0xFF78AFFF))
-                Slider(blue, setBlue, valueRange = 0f..255f)
+                Slider(blue, { v -> setBlue(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, red.toInt(), green.toInt(), v.toInt()) }, valueRange = 0f..255f)
                 Button(onClick = { fixture?.let { vm.applyLook(SavedLook("custom","Eigen kleur",red.toInt(),green.toInt(),blue.toInt()),it) } },
-                    modifier = Modifier.fillMaxWidth(), enabled = fixture != null) { Text("PAS KLEUR TOE") }
+                    modifier = Modifier.fillMaxWidth(), enabled = fixture != null) { Text("KLEUR WORDT DIRECT TOEGEPAST") }
                 OutlinedTextField(name, setName, Modifier.fillMaxWidth(), label = { Text("Naam van kleur") }, singleLine = true)
                 OutlinedButton(onClick = { vm.makeLook(name.ifBlank { "Mijn kleur" }, red.toInt(), green.toInt(), blue.toInt()) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text("Bewaar kleur")
