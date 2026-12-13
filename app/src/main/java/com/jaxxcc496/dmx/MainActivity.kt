@@ -242,6 +242,7 @@ private fun ChannelsScreen(state: DmxUiState, vm: DmxViewModel, search: String, 
 @Composable
 private fun ColorsScreen(
     state: DmxUiState, vm: DmxViewModel, fixture: FixturePatch?, selectedFixture: String, setFixture: (String) -> Unit,
+    red: Float, setRed: (Float) -> Unit, green: Float, setGreen: (Float) -> Unit, blue: Float, setBlue: (Float) -> Unit,
     name: String, setName: (String) -> Unit, intensity: Float, setIntensity: (Float) -> Unit,
     softness: Float, setSoftness: (Float) -> Unit, shimmer: Float, setShimmer: (Float) -> Unit
 ) {
