@@ -126,9 +126,6 @@ private fun DmxStudioApp(
     var red by remember { mutableFloatStateOf(235f) }
     var green by remember { mutableFloatStateOf(245f) }
     var blue by remember { mutableFloatStateOf(255f) }
-    var redChannel by remember { mutableStateOf("1") }
-    var greenChannel by remember { mutableStateOf("2") }
-    var blueChannel by remember { mutableStateOf("3") }
     var opalIntensity by remember { mutableFloatStateOf(.72f) }
     var opalSoftness by remember { mutableFloatStateOf(.68f) }
     var opalShimmer by remember { mutableFloatStateOf(.12f) }
@@ -182,7 +179,7 @@ private fun DmxStudioApp(
                 when (tab) {
                     0 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
                     1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
-                        red, { red = it }, green, { green = it }, blue, { blue = it }, redChannel, { redChannel = it }, greenChannel, { greenChannel = it }, blueChannel, { blueChannel = it },
+                        red, { red = it }, green, { green = it }, blue, { blue = it },
                         lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
                         opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
                     2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it },
@@ -256,21 +253,19 @@ private fun ColorsScreen(
                 else state.fixtures.forEach { f ->
                     FilterChip(selected = fixture?.id == f.id, onClick = { setFixture(f.id) }, label = { Text("${f.name} • CH ${f.startChannel} • ${f.mode}") })
                 }
-                Text("KANAALKEUZE • kies zelf waar elke kleur naartoe gaat", color = Subtle)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(redChannel, setRedChannel, Modifier.weight(1f), label = { Text("Rood CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(greenChannel, setGreenChannel, Modifier.weight(1f), label = { Text("Groen CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                    OutlinedTextField(blueChannel, setBlueChannel, Modifier.weight(1f), label = { Text("Blauw CH") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                if (fixture != null) {
+                    Text("Geselecteerde lamp: ${fixture.name} • startkanaal CH ${fixture.startChannel}", color = Accent, fontWeight = FontWeight.Bold)
+                    Text("De app verdeelt rood, groen en blauw automatisch over de kanalen van deze fixture-modus.", color = Subtle)
+                } else {
+                    Text("Maak eerst een lamp aan bij Fixtures en kies daar het startkanaal.", color = Subtle)
                 }
                 Box(Modifier.fillMaxWidth().height(64.dp).background(Color(red/255f, green/255f, blue/255f), RoundedCornerShape(14.dp)))
                 Text("ROOD  ${red.toInt()}", color = Color(0xFFFF7777))
-                Slider(red, { v -> setRed(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, v.toInt(), green.toInt(), blue.toInt()) }, valueRange = 0f..255f)
+                Slider(red, { v -> setRed(v); fixture?.let { vm.applyLook(SavedLook("live","Live kleur",v.toInt(),green.toInt(),blue.toInt()),it) } }, valueRange = 0f..255f)
                 Text("GROEN  ${green.toInt()}", color = Color(0xFF70E49A))
-                Slider(green, { v -> setGreen(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, red.toInt(), v.toInt(), blue.toInt()) }, valueRange = 0f..255f)
+                Slider(green, { v -> setGreen(v); fixture?.let { vm.applyLook(SavedLook("live","Live kleur",red.toInt(),v.toInt(),blue.toInt()),it) } }, valueRange = 0f..255f)
                 Text("BLAUW  ${blue.toInt()}", color = Color(0xFF78AFFF))
-                Slider(blue, { v -> setBlue(v); vm.setRgbChannels(redChannel.toIntOrNull() ?: 1, greenChannel.toIntOrNull() ?: 2, blueChannel.toIntOrNull() ?: 3, red.toInt(), green.toInt(), v.toInt()) }, valueRange = 0f..255f)
-                Button(onClick = { fixture?.let { vm.applyLook(SavedLook("custom","Eigen kleur",red.toInt(),green.toInt(),blue.toInt()),it) } },
-                    modifier = Modifier.fillMaxWidth(), enabled = fixture != null) { Text("KLEUR WORDT DIRECT TOEGEPAST") }
+                Slider(blue, { v -> setBlue(v); fixture?.let { vm.applyLook(SavedLook("live","Live kleur",red.toInt(),green.toInt(),v.toInt()),it) } }, valueRange = 0f..255f)
                 OutlinedTextField(name, setName, Modifier.fillMaxWidth(), label = { Text("Naam van kleur") }, singleLine = true)
                 OutlinedButton(onClick = { vm.makeLook(name.ifBlank { "Mijn kleur" }, red.toInt(), green.toInt(), blue.toInt()) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text("Bewaar kleur")
@@ -392,7 +387,7 @@ private fun UsbScreen(
             }
         }
         item {
-            PanelCard("DEMO / LOOPBACK", "Test kleuren, faders, fixtures en scènes zonder USB-dongle.") {
+            PanelCard("DEMO / LOOPBACK", "Test kleuren, kanaalknoppen, fixtures en scènes zonder USB-dongle.") {
                 Button(onClick = { vm.setOutput(DemoDmxOutput()) }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("START DEMO-MODUS")
                 }
