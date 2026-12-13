@@ -119,6 +119,19 @@ private fun DmxStudioApp(
     disconnectUsb: () -> Unit
 ) {
     val state by vm.state.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val prefs = remember { context.getSharedPreferences("dmx_ui_settings", Context.MODE_PRIVATE) }
+    var interfaceMode by remember { mutableStateOf(prefs.getString("interface_mode", "AUTO") ?: "AUTO") }
+    var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "MINT") ?: "MINT") }
+    val smartHome = interfaceMode == "SMART_HOME" ||
+        (interfaceMode == "AUTO" && configuration.screenWidthDp >= 600)
+    val accent = when (themeMode) {
+        "PURPLE" -> Color(0xFFB69CFF)
+        "BLUE" -> Color(0xFF72B8FF)
+        "AMBER" -> Color(0xFFFFB45C)
+        else -> Color(0xFF46D9C5)
+    }
     var tab by remember { mutableIntStateOf(0) }
     var selectedFixture by remember { mutableStateOf("") }
     var searchChannel by remember { mutableStateOf("1") }
@@ -135,58 +148,225 @@ private fun DmxStudioApp(
     var sceneName by remember { mutableStateOf("") }
 
     val fixture = state.fixtures.firstOrNull { it.id == selectedFixture } ?: state.fixtures.firstOrNull()
-    val preview = Color(red / 255f, green / 255f, blue / 255f)
 
     MaterialTheme(colorScheme = darkColorScheme(
-        primary = Accent, secondary = Color(0xFFFFB45C), background = Bg,
+        primary = accent, secondary = Color(0xFFFFB45C), background = Bg,
         surface = Panel, onBackground = Color.White, onSurface = Color.White
     )) {
+        val navItems = if (smartHome) {
+            listOf("Start", "Kleuren", "Fixtures", "Scènes", "Kanalen", "USB", "Instellingen")
+        } else {
+            listOf("Kanalen", "Kleuren", "Fixtures", "Scènes", "USB", "Instellingen")
+        }
+        val navIcons = if (smartHome) {
+            listOf(Icons.Default.Home, Icons.Default.Palette, Icons.Default.Lightbulb,
+                Icons.Default.AutoAwesome, Icons.Default.Tune, Icons.Default.Usb, Icons.Default.Settings)
+        } else {
+            listOf(Icons.Default.Tune, Icons.Default.Palette, Icons.Default.Lightbulb,
+                Icons.Default.AutoAwesome, Icons.Default.Usb, Icons.Default.Settings)
+        }
         Scaffold(
             containerColor = Bg,
             topBar = {
                 TopAppBar(
                     title = {
                         Column {
-                            Text("DMX STUDIO", fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
-                            Text(if (state.demo) "DEMO LOOPBACK" else state.outputName, fontSize = 11.sp, color = Subtle)
+                            Text(if (smartHome) "DMX HOME" else "DMX STUDIO",
+                                fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
+                            Text(if (state.demo) "DEMO LOOPBACK" else state.outputName,
+                                fontSize = 11.sp, color = Subtle)
                         }
                     },
                     actions = {
-                        Surface(color = if (state.connected) Color(0xFF123D37) else Color(0xFF392B20), shape = RoundedCornerShape(20.dp)) {
-                            Text(if (state.connected) "● LIVE" else "● OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                color = if (state.connected) Accent else Color(0xFFFFC078), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Surface(color = if (state.connected) Color(0xFF123D37) else Color(0xFF392B20),
+                            shape = RoundedCornerShape(20.dp)) {
+                            Text(if (state.connected) "● LIVE" else "● OFFLINE",
+                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                color = if (state.connected) accent else Color(0xFFFFC078),
+                                fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        Spacer(Modifier.width(12.dp))
+                        IconButton(onClick = { tab = if (smartHome) 6 else 5 }) {
+                            Icon(Icons.Default.Settings, "Instellingen", tint = accent)
+                        }
+                        Spacer(Modifier.width(6.dp))
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg)
                 )
             },
             bottomBar = {
                 NavigationBar(containerColor = Panel) {
-                    listOf("Kanalen", "Kleuren", "Fixtures", "Scènes", "USB").forEachIndexed { index, label ->
-                        val icon = when(index) { 0 -> Icons.Default.Tune; 1 -> Icons.Default.Palette; 2 -> Icons.Default.Lightbulb; 3 -> Icons.Default.AutoAwesome; else -> Icons.Default.Usb }
-                        NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 10.sp) })
+                    navItems.forEachIndexed { index, label ->
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                            icon = { Icon(navIcons[index], null) },
+                            label = { Text(label, fontSize = if (smartHome) 9.sp else 10.sp, maxLines = 1) })
                     }
                 }
             },
             floatingActionButton = {
-                if (tab != 4) FloatingActionButton(onClick = { vm.blackout() }, containerColor = Color(0xFFB63D4A), contentColor = Color.White) {
-                    Icon(Icons.Default.PowerSettingsNew, contentDescription = "Blackout")
+                if ((smartHome && tab != 6) || (!smartHome && tab != 5)) {
+                    FloatingActionButton(onClick = { vm.blackout() },
+                        containerColor = Color(0xFFB63D4A), contentColor = Color.White) {
+                        Icon(Icons.Default.PowerSettingsNew, contentDescription = "Blackout")
+                    }
                 }
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                when (tab) {
-                    0 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
-                    1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
-                        red, { red = it }, green, { green = it }, blue, { blue = it },
-                        lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
-                        opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
-                    2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it },
-                        fixtureMode, { fixtureMode = it })
-                    3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
-                    else -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
+                if (smartHome) {
+                    when (tab) {
+                        0 -> SmartHomeScreen(state, accent,
+                            onColors = { tab = 1 }, onFixtures = { tab = 2 },
+                            onScenes = { tab = 3 }, onChannels = { tab = 4 }, onUsb = { tab = 5 })
+                        1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
+                            red, { red = it }, green, { green = it }, blue, { blue = it },
+                            lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
+                            opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
+                        2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it }, fixtureMode, { fixtureMode = it })
+                        3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
+                        4 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
+                        5 -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
+                        else -> SettingsScreen(interfaceMode, { interfaceMode = it; prefs.edit().putString("interface_mode", it).apply(); tab = 0 },
+                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() })
+                    }
+                } else {
+                    when (tab) {
+                        0 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
+                        1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
+                            red, { red = it }, green, { green = it }, blue, { blue = it },
+                            lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
+                            opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
+                        2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it }, fixtureMode, { fixtureMode = it })
+                        3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
+                        4 -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
+                        else -> SettingsScreen(interfaceMode, { interfaceMode = it; prefs.edit().putString("interface_mode", it).apply(); tab = 0 },
+                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() })
+                    }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SmartHomeScreen(
+    state: DmxUiState,
+    accent: Color,
+    onColors: () -> Unit,
+    onFixtures: () -> Unit,
+    onScenes: () -> Unit,
+    onChannels: () -> Unit,
+    onUsb: () -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("JOUW LICHTEN", fontSize = 25.sp, fontWeight = FontWeight.Black, color = Color.White)
+                Text("Alles overzichtelijk op één plek.", color = Subtle)
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF172B35)),
+                shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Lightbulb, null, tint = accent, modifier = Modifier.size(36.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(if (state.fixtures.isEmpty()) "Nog geen lampen toegevoegd" else "${state.fixtures.size} lamp(en) ingesteld",
+                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(if (state.connected) "DMX-uitvoer is verbonden" else "Verbind je DMX-interface via USB",
+                            color = Subtle, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Default.ChevronRight, null, tint = accent)
+                }
+            }
+        }
+        item {
+            Text("BEDIENING", color = Subtle, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HomeTile("Kleuren", "RGB-mixer en presets", Icons.Default.Palette, Color(0xFF8A6CFF), onColors, Modifier.weight(1f))
+                    HomeTile("Mijn lampen", "${state.fixtures.size} fixtures", Icons.Default.Lightbulb, Color(0xFFFFB45C), onFixtures, Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HomeTile("Scènes", "Opgeslagen lichtstanden", Icons.Default.AutoAwesome, Color(0xFF4BC9A8), onScenes, Modifier.weight(1f))
+                    HomeTile("DMX-kanalen", "512 kanaalwaarden", Icons.Default.Tune, Color(0xFF65A8F5), onChannels, Modifier.weight(1f))
+                }
+                HomeTile("USB / DMX", state.outputName, Icons.Default.Usb, accent, onUsb, Modifier.fillMaxWidth())
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SYSTEEMSTATUS", fontWeight = FontWeight.Bold)
+                    Text(state.status, color = if (state.connected) accent else Color(0xFFFFC078))
+                    Text("Verversing: ${state.refreshRate} Hz", color = Subtle, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeTile(
+    title: String, subtitle: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tint: Color, onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 116.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Surface(color = tint.copy(alpha = .16f), shape = RoundedCornerShape(13.dp)) {
+                Icon(icon, null, tint = tint, modifier = Modifier.padding(10.dp).size(25.dp))
+            }
+            Text(title, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(subtitle, fontSize = 11.sp, color = Subtle, maxLines = 2)
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    interfaceMode: String, setInterfaceMode: (String) -> Unit,
+    themeMode: String, setThemeMode: (String) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            PanelCard("WEERGAVE", "Kies welke bediening je wilt gebruiken.") {
+                listOf("AUTO" to "Automatisch", "MOBILE" to "Mobiele controller", "SMART_HOME" to "Tablet • Smart home").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = interfaceMode == value, onClick = { setInterfaceMode(value) })
+                        Column(Modifier.weight(1f)) {
+                            Text(label, fontWeight = FontWeight.SemiBold)
+                            Text(when(value) {
+                                "AUTO" -> "Tablet-layout vanaf 600 dp schermbreedte"
+                                "MOBILE" -> "Compacte bediening voor telefoon"
+                                else -> "Dashboard met grote tegels voor tablet"
+                            }, color = Subtle, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            PanelCard("KLEURTHEMA", "Pas de accentkleur van de app aan.") {
+                listOf("MINT" to "Mint", "PURPLE" to "Paars", "BLUE" to "Blauw", "AMBER" to "Amber").forEach { (value, label) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(selected = themeMode == value, onClick = { setThemeMode(value) })
+                        Text(label, modifier = Modifier.weight(1f))
+                        Box(Modifier.size(24.dp).background(when(value) {
+                            "PURPLE" -> Color(0xFFB69CFF)
+                            "BLUE" -> Color(0xFF72B8FF)
+                            "AMBER" -> Color(0xFFFFB45C)
+                            else -> Color(0xFF46D9C5)
+                        }, RoundedCornerShape(50)))
+                    }
+                }
+            }
+        }
+        item {
+            PanelCard("OVER DMX STUDIO", "Je instellingen worden automatisch op dit apparaat bewaard.") {
+                Text("DMX Studio • RGB • DMX512", color = Subtle, fontSize = 12.sp)
             }
         }
     }
