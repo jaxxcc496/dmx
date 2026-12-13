@@ -16,13 +16,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
+import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
+
+private data class ColorPreset(val name: String, val red: Int, val green: Int, val blue: Int)
 
 class MainActivity : ComponentActivity() {
     private lateinit var usbManager: UsbManager
@@ -73,28 +77,30 @@ class MainActivity : ComponentActivity() {
             val selected = driver.ports.first()
             selected.open(connection)
             selected.setParameters(250000, 8, UsbSerialPort.STOPBITS_2, UsbSerialPort.PARITY_NONE)
-            port?.close()
+            try { port?.close() } catch (_: Exception) {}
             port = selected
             onConnected?.invoke(true)
-            onStatus?.invoke("Verbonden: DMX-uitvoer actief")
+            onStatus?.invoke("Verbonden. Live DMX wordt verzonden.")
         } catch (e: Exception) {
             onStatus?.invoke("Verbindingsfout: ${e.message}")
         }
     }
 
+    // One DMX frame: start code (0) followed by 512 channel values.
     private fun sendChannels(values: IntArray) {
         val active = port ?: return
         val packet = ByteArray(513)
         for (i in 0 until 512) packet[i + 1] = values[i].coerceIn(0, 255).toByte()
         worker.execute {
             try {
-                // DMX requires a BREAK and mark-after-break before each frame.
                 active.setBreak(true)
                 Thread.sleep(1)
                 active.setBreak(false)
                 Thread.sleep(1)
-                active.write(packet, 100)
-            } catch (e: Exception) { runOnUiThread { onStatus?.invoke("DMX verzenden mislukt: ${e.message}") } }
+                active.write(packet, 250)
+            } catch (e: Exception) {
+                runOnUiThread { onStatus?.invoke("DMX verzenden mislukt: ${e.message}") }
+            }
         }
     }
 
@@ -130,10 +136,43 @@ class MainActivity : ComponentActivity() {
         var red by remember { mutableFloatStateOf(255f) }
         var green by remember { mutableFloatStateOf(0f) }
         var blue by remember { mutableFloatStateOf(0f) }
-        var fixtureMode by remember { mutableStateOf(true) }
+        var presetName by remember { mutableStateOf("") }
+        val preferences = remember { activity.getSharedPreferences("dmx_presets", Context.MODE_PRIVATE) }
+        val presets: SnapshotStateList<ColorPreset> = remember {
+            val loaded = preferences.getStringSet("colors", emptySet()).orEmpty().mapNotNull { item ->
+                val p = item.split("|")
+                if (p.size == 4) p[0].let { name ->
+                    ColorPreset(name, p[1].toIntOrNull() ?: return@mapNotNull null,
+                        p[2].toIntOrNull() ?: return@mapNotNull null,
+                        p[3].toIntOrNull() ?: return@mapNotNull null)
+                } else null
+            }
+            mutableStateListOf<ColorPreset>().also { it.addAll(loaded) }
+        }
+
         activity.onStatus = { status = it }
         activity.onDevices = { devices = it; if (selected == null) selected = it.firstOrNull() }
         activity.onConnected = { connected = it }
+
+        fun applyRgb(r: Float, g: Float, b: Float, dimmer: Float = master) {
+            red = r.coerceIn(0f, 255f)
+            green = g.coerceIn(0f, 255f)
+            blue = b.coerceIn(0f, 255f)
+            val next = channels.copyOf()
+            next[startAddress - 1] = (red * dimmer).toInt()
+            next[startAddress] = (green * dimmer).toInt()
+            next[startAddress + 1] = (blue * dimmer).toInt()
+            channels = next
+        }
+
+        // Keep sending the latest channel values while connected; sliders and presets update live.
+        val latestChannels by rememberUpdatedState(channels)
+        LaunchedEffect(connected) {
+            while (connected) {
+                send(latestChannels.copyOf())
+                delay(40)
+            }
+        }
 
         MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF35D0BA), secondary = Color(0xFFFFB74D), background = Color(0xFF101318), surface = Color(0xFF1A2028))) {
             Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -144,7 +183,7 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("USB-VERBINDING", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { scan(); devices = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager).map { it.device } }) { Text("Scan USB") }
+                                Button(onClick = { scan() }) { Text("Scan USB") }
                                 OutlinedButton(onClick = { disconnect() }, enabled = connected) { Text("Loskoppelen") }
                             }
                             devices.forEach { device ->
@@ -159,42 +198,71 @@ class MainActivity : ComponentActivity() {
                     }
                     Card {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("RGB-LAMP", style = MaterialTheme.typography.titleMedium)
-                            Box(Modifier.fillMaxWidth().height(62.dp).background(Color(red / 255f, green / 255f, blue / 255f)))
+                            Text("RGB-LAMP — LIVE KLEUR", style = MaterialTheme.typography.titleMedium)
+                            Box(Modifier.fillMaxWidth().height(70.dp).background(Color(red / 255f, green / 255f, blue / 255f)))
                             Text("Startadres: $startAddress")
-                            Slider(startAddress.toFloat(), { startAddress = it.toInt().coerceIn(1, 510) }, valueRange = 1f..510f, steps = 508)
-                            ColorSlider("Rood", red, { red = it }, Color.Red)
-                            ColorSlider("Groen", green, { green = it }, Color.Green)
-                            ColorSlider("Blauw", blue, { blue = it }, Color.Blue)
+                            Slider(startAddress.toFloat(), { startAddress = it.toInt().coerceIn(1, 510); applyRgb(red, green, blue) }, valueRange = 1f..510f, steps = 508)
+                            ColorSlider("Rood", red, { applyRgb(it, green, blue) }, Color.Red)
+                            ColorSlider("Groen", green, { applyRgb(red, it, blue) }, Color.Green)
+                            ColorSlider("Blauw", blue, { applyRgb(red, green, it) }, Color.Blue)
                             Text("Master dimmer: ${(master * 100).toInt()}%")
-                            Slider(master, { master = it }, valueRange = 0f..1f)
-                            Button(onClick = {
-                                val next = channels.copyOf()
-                                next[startAddress - 1] = (red * master).toInt()
-                                next[startAddress] = (green * master).toInt()
-                                next[startAddress + 1] = (blue * master).toInt()
-                                channels = next
-                                send(next)
-                            }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Verstuur kleur") }
+                            Slider(master, { master = it; applyRgb(red, green, blue, it) }, valueRange = 0f..1f)
+                            Text("Kleurenknoppen", style = MaterialTheme.typography.titleSmall)
+                            Text("Tik op een kleur om hem direct toe te passen:")
+                            if (presets.isEmpty()) Text("Nog geen opgeslagen kleuren.")
+                            presets.forEachIndexed { index, preset ->
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = { applyRgb(preset.red.toFloat(), preset.green.toFloat(), preset.blue.toFloat()) },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(preset.red / 255f, preset.green / 255f, preset.blue / 255f)),
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(preset.name, color = if (preset.red + preset.green + preset.blue > 380) Color.Black else Color.White) }
+                                    TextButton(onClick = {
+                                        presets.removeAt(index)
+                                        preferences.edit().putStringSet("colors", presets.map { "${it.name}|${it.red}|${it.green}|${it.blue}" }.toSet()).apply()
+                                    }) { Text("Verwijder") }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = presetName,
+                                onValueChange = { presetName = it },
+                                label = { Text("Naam nieuwe kleurenknop") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedButton(
+                                onClick = {
+                                    val name = presetName.trim().ifBlank { "Kleur ${presets.size + 1}" }.replace("|", " ")
+                                    presets.add(ColorPreset(name, red.toInt(), green.toInt(), blue.toInt()))
+                                    preferences.edit().putStringSet("colors", presets.map { "${it.name}|${it.red}|${it.green}|${it.blue}" }.toSet()).apply()
+                                    presetName = ""
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("+ Bewaar als kleurenknop") }
                         }
                     }
                     Card {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("DMX-KANALEN", style = MaterialTheme.typography.titleMedium)
-                            Text("Kanaalwaarden 0–255 • wijzig een fader en verstuur daarna")
+                            Text("De eerste 16 kanalen worden live bijgewerkt.")
                             (0 until 16).forEach { index ->
-                                var value by remember { mutableFloatStateOf(channels[index].toFloat()) }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("CH ${index + 1}", Modifier.width(55.dp))
-                                    Slider(value, { value = it; val copy = channels.copyOf(); copy[index] = it.toInt(); channels = copy }, Modifier.weight(1f), valueRange = 0f..255f)
-                                    Text(value.toInt().toString(), Modifier.width(32.dp))
+                                    Slider(channels[index].toFloat(), { value ->
+                                        val copy = channels.copyOf()
+                                        copy[index] = value.toInt()
+                                        channels = copy
+                                    }, Modifier.weight(1f), valueRange = 0f..255f)
+                                    Text(channels[index].toString(), Modifier.width(32.dp))
                                 }
                             }
-                            Button(onClick = { send(channels) }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Verstuur kanalen") }
                         }
                     }
-                    Button(onClick = { channels = IntArray(512); master = 0f; send(channels) }, enabled = connected, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E)), modifier = Modifier.fillMaxWidth()) { Text("BLACKOUT — ALLES UIT") }
-                    Text("Let op: ondersteuning hangt af van de USB-DMX-interface. Niet elke adapter gebruikt standaard USB-serial.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+                    Button(onClick = {
+                        channels = IntArray(512)
+                        red = 0f; green = 0f; blue = 0f; master = 0f
+                    }, enabled = connected, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E)), modifier = Modifier.fillMaxWidth()) { Text("BLACKOUT — ALLES UIT") }
+                    Text("Als de lamp nog niet reageert, kan jouw USB-DMX-interface een eigen protocol nodig hebben. Stuur dan een foto of het merk/model van de adapter.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
                 }
             }
         }
