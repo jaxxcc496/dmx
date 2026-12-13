@@ -123,9 +123,9 @@ private fun DmxStudioApp(
     var selectedFixture by remember { mutableStateOf("") }
     var searchChannel by remember { mutableStateOf("1") }
     var lookName by remember { mutableStateOf("") }
-    var red by remember { mutableFloatStateOf(235f) }
-    var green by remember { mutableFloatStateOf(245f) }
-    var blue by remember { mutableFloatStateOf(255f) }
+    var red by remember { mutableFloatStateOf(0f) }
+    var green by remember { mutableFloatStateOf(0f) }
+    var blue by remember { mutableFloatStateOf(0f) }
     var opalIntensity by remember { mutableFloatStateOf(.72f) }
     var opalSoftness by remember { mutableFloatStateOf(.68f) }
     var opalShimmer by remember { mutableFloatStateOf(.12f) }
