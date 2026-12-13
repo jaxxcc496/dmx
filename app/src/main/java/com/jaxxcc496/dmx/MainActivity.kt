@@ -257,52 +257,190 @@ private fun SmartHomeScreen(
     onChannels: () -> Unit,
     onUsb: () -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("JOUW LICHTEN", fontSize = 25.sp, fontWeight = FontWeight.Black, color = Color.White)
-                Text("Alles overzichtelijk op één plek.", color = Subtle)
-            }
-        }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF172B35)),
-                shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lightbulb, null, tint = accent, modifier = Modifier.size(36.dp))
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(if (state.fixtures.isEmpty()) "Nog geen lampen toegevoegd" else "${state.fixtures.size} lamp(en) ingesteld",
-                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-                        Text(if (state.connected) "DMX-uitvoer is verbonden" else "Verbind je DMX-interface via USB",
-                            color = Subtle, fontSize = 12.sp)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 900.dp
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(if (wide) 24.dp else 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("JOUW LICHTINSTALLATIE", color = Subtle, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
+                        Text("Lichtdashboard", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Black)
+                        Text("Bedien lampen, kleuren en scènes vanaf één plek.", color = Subtle, fontSize = 12.sp)
                     }
-                    Icon(Icons.Default.ChevronRight, null, tint = accent)
+                    Surface(color = if (state.connected) Color(0xFF123D37) else Color(0xFF392B20), shape = RoundedCornerShape(18.dp)) {
+                        Row(Modifier.padding(horizontal = 13.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(8.dp).background(if (state.connected) accent else Color(0xFFFFC078), RoundedCornerShape(50)))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (state.connected) "LIVE" else "OFFLINE", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+            item {
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        HomeDashboardCard("Mijn installatie", state.fixtures.size.toString(), "ingestelde fixtures",
+                            if (state.connected) "DMX-uitvoer actief" else "Verbind je USB-DMX-interface",
+                            Icons.Default.Lightbulb, accent, Modifier.weight(1f), onFixtures)
+                        HomeDashboardColorCard(accent, Modifier.weight(1.35f), onColors)
+                        HomeDashboardCard("DMX-uitvoer", if (state.connected) "Verbonden" else "Offline",
+                            state.outputName, state.refreshRate.toString() + " Hz • 512 kanalen",
+                            Icons.Default.Usb, Color(0xFF72B8FF), Modifier.weight(1f), onUsb)
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        HomeDashboardCard("Mijn installatie", state.fixtures.size.toString(), "ingestelde fixtures",
+                            if (state.connected) "DMX-uitvoer actief" else "Verbind je USB-DMX-interface",
+                            Icons.Default.Lightbulb, accent, Modifier.fillMaxWidth(), onFixtures)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            HomeDashboardColorCard(accent, Modifier.weight(1.2f), onColors)
+                            HomeDashboardCard("DMX-uitvoer", if (state.connected) "Verbonden" else "Offline",
+                                state.outputName, state.refreshRate.toString() + " Hz",
+                                Icons.Default.Usb, Color(0xFF72B8FF), Modifier.weight(1f), onUsb)
+                        }
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Ruimtes & apparaten", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onFixtures) { Text("BEHEER  ›", color = accent) }
+                }
+            }
+            item {
+                if (state.fixtures.isEmpty()) {
+                    Card(onClick = onFixtures, modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
+                        Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Add, null, tint = accent, modifier = Modifier.size(30.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Column {
+                                Text("Voeg je eerste lamp toe", color = Color.White, fontWeight = FontWeight.Bold)
+                                Text("Maak een fixture en kies het DMX-startadres.", color = Subtle, fontSize = 12.sp)
+                            }
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.fixtures.chunked(if (wide) 3 else 2).forEach { group ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                group.forEach { fixture ->
+                                    Card(onClick = onColors, modifier = Modifier.weight(1f),
+                                        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                                        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Icon(Icons.Default.Lightbulb, null, tint = accent, modifier = Modifier.size(25.dp))
+                                            Text(fixture.name, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1)
+                                            Text("DMX " + fixture.startChannel + " • " + fixture.mode.name, color = Subtle, fontSize = 10.sp)
+                                        }
+                                    }
+                                }
+                                repeat((if (wide) 3 else 2) - group.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Favoriete scènes", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = onScenes) { Text("BEKIJK ALLES  ›", color = accent) }
+                }
+            }
+            item {
+                if (state.scenes.isEmpty()) {
+                    Card(onClick = onScenes, modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.AutoAwesome, null, tint = accent)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Je opgeslagen scènes verschijnen hier.", color = Subtle, fontSize = 12.sp)
+                        }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        state.scenes.take(if (wide) 4 else 3).forEach { scene ->
+                            Card(onClick = onScenes, modifier = Modifier.weight(1f),
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF202C3A)), shape = RoundedCornerShape(16.dp)) {
+                                Column(Modifier.padding(13.dp)) {
+                                    Icon(Icons.Default.AutoAwesome, null, tint = accent)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(scene.name, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                    Text("Lichtscène", color = Subtle, fontSize = 10.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HomeQuickAction("Kanalen", Icons.Default.Tune, onChannels, Modifier.weight(1f))
+                    HomeQuickAction("USB / DMX", Icons.Default.Usb, onUsb, Modifier.weight(1f))
+                    HomeQuickAction("Kleuren", Icons.Default.Palette, onColors, Modifier.weight(1f))
                 }
             }
         }
-        item {
-            Text("BEDIENING", color = Subtle, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HomeTile("Kleuren", "RGB-mixer en presets", Icons.Default.Palette, Color(0xFF8A6CFF), onColors, Modifier.weight(1f))
-                    HomeTile("Mijn lampen", "${state.fixtures.size} fixtures", Icons.Default.Lightbulb, Color(0xFFFFB45C), onFixtures, Modifier.weight(1f))
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HomeTile("Scènes", "Opgeslagen lichtstanden", Icons.Default.AutoAwesome, Color(0xFF4BC9A8), onScenes, Modifier.weight(1f))
-                    HomeTile("DMX-kanalen", "512 kanaalwaarden", Icons.Default.Tune, Color(0xFF65A8F5), onChannels, Modifier.weight(1f))
-                }
-                HomeTile("USB / DMX", state.outputName, Icons.Default.Usb, accent, onUsb, Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun HomeDashboardCard(
+    title: String, value: String, detail: String, footer: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color,
+    modifier: Modifier = Modifier, onClick: () -> Unit
+) {
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 175.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF182A35)), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxSize().padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Icon(icon, null, tint = tint)
             }
+            Text(value, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Black, maxLines = 1)
+            Text(detail, color = Subtle, fontSize = 11.sp, maxLines = 2)
+            Spacer(Modifier.weight(1f))
+            HorizontalDivider(color = Color.White.copy(alpha = .08f))
+            Text(footer, color = tint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
         }
-        item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(20.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SYSTEEMSTATUS", fontWeight = FontWeight.Bold)
-                    Text(state.status, color = if (state.connected) accent else Color(0xFFFFC078))
-                    Text("Verversing: ${state.refreshRate} Hz", color = Subtle, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun HomeDashboardColorCard(accent: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = modifier.heightIn(min = 175.dp),
+        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+        Column(Modifier.fillMaxSize().padding(17.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Kleurbediening", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.Palette, null, tint = accent)
+            }
+            Row(Modifier.fillMaxWidth().height(62.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                listOf(Color(0xFFFF5555), Color(0xFFFFC857), Color(0xFF55D98A), Color(0xFF54BFFF), Color(0xFFB36BFF)).forEach { color ->
+                    Box(Modifier.weight(1f).fillMaxHeight().background(color, RoundedCornerShape(8.dp)))
                 }
             }
+            Text("RGB-mixer, kleurpresets en helderheidsbediening.", color = Subtle, fontSize = 11.sp)
+            Text("OPEN KLEUREN  →", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun HomeQuickAction(
+    title: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    Card(onClick = onClick, modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center) {
+            Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(title, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
     }
 }
