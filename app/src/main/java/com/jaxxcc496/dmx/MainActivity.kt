@@ -11,6 +11,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -572,22 +573,75 @@ private fun SettingsScreen(
 @Composable
 private fun ColorEditor(label: String, color: Color, onColor: (Color) -> Unit) {
     var hex by remember(label) { mutableStateOf(color.toArgbHex()) }
-    LaunchedEffect(color) { hex = color.toArgbHex() }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(34.dp).background(color, RoundedCornerShape(9.dp)))
-        Column(Modifier.weight(1f)) {
-            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-            OutlinedTextField(
-                value = hex,
-                onValueChange = { input ->
-                    hex = input.uppercase().let { if (it.startsWith("#")) it else "#$it" }
-                    runCatching { Color(android.graphics.Color.parseColor(hex)) }.onSuccess(onColor)
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("HEX-kleur, bijvoorbeeld #123456") }
-            )
+    var red by remember(label) { mutableFloatStateOf(color.red) }
+    var green by remember(label) { mutableFloatStateOf(color.green) }
+    var blue by remember(label) { mutableFloatStateOf(color.blue) }
+    LaunchedEffect(color) {
+        hex = color.toArgbHex()
+        red = color.red
+        green = color.green
+        blue = color.blue
+    }
+    val presets = listOf(
+        Color(0xFF101820), Color(0xFF263746), Color(0xFF164E63), Color(0xFF146B61),
+        Color(0xFF5B2C83), Color(0xFF8A3158), Color(0xFF8A4B18), Color(0xFFB7C7D8),
+        Color(0xFFF2F4F7), Color(0xFFFFFFFF), Color(0xFF000000), Color(0xFF303030)
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.size(42.dp).background(color, RoundedCornerShape(12.dp)))
+            Column(Modifier.weight(1f)) {
+                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                Text(hex, color = Subtle, fontSize = 11.sp)
+            }
+            TextButton(onClick = { onColor(Color(0xFF0B1017)) }) { Text("Reset") }
         }
+        Text("Kies snel een kleur", color = Subtle, fontSize = 12.sp)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            presets.chunked(6).forEach { line ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    line.forEach { swatch ->
+                        val selected = swatch.toArgbHex().equals(color.toArgbHex(), true)
+                        Box(
+                            Modifier.weight(1f).height(42.dp)
+                                .background(swatch, RoundedCornerShape(11.dp))
+                                .then(if (selected) Modifier.padding(3.dp).background(swatch, RoundedCornerShape(8.dp)) else Modifier)
+                                .clickable { onColor(swatch) }
+                        )
+                    }
+                }
+            }
+        }
+        Text("Of stel RGB zelf in", color = Subtle, fontSize = 12.sp)
+        ColorValueSlider("Rood", red, Color(0xFFFF5B61)) { red = it; onColor(Color(red, green, blue)) }
+        ColorValueSlider("Groen", green, Color(0xFF43D17D)) { green = it; onColor(Color(red, green, blue)) }
+        ColorValueSlider("Blauw", blue, Color(0xFF579BFF)) { blue = it; onColor(Color(red, green, blue)) }
+        OutlinedTextField(
+            value = hex,
+            onValueChange = { input ->
+                hex = input.uppercase().let { if (it.startsWith("#")) it else "#$it" }
+                runCatching { Color(android.graphics.Color.parseColor(hex)) }.onSuccess {
+                    red = it.red; green = it.green; blue = it.blue; onColor(it)
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("HEX (optioneel)") }
+        )
+    }
+}
+
+@Composable
+private fun ColorValueSlider(label: String, value: Float, tint: Color, onValue: (Float) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(9.dp).background(tint, RoundedCornerShape(50)))
+            Spacer(Modifier.width(7.dp))
+            Text(label, color = Color.White, fontSize = 12.sp)
+            Spacer(Modifier.weight(1f))
+            Text((value * 255).toInt().toString(), color = Subtle, fontSize = 11.sp)
+        }
+        Slider(value = value, onValueChange = onValue, valueRange = 0f..1f)
     }
 }
 
