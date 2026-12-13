@@ -12,297 +12,403 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
-import com.hoho.android.usbserial.driver.UsbSerialPort
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hoho.android.usbserial.driver.UsbSerialProber
-import kotlinx.coroutines.delay
-import java.util.concurrent.Executors
+import com.hoho.android.usbserial.driver.UsbSerialPort
 
-private data class ColorPreset(val name: String, val red: Int, val green: Int, val blue: Int)
+private val Bg = Color(0xFF0B1017)
+private val Panel = Color(0xFF151E29)
+private val Accent = Color(0xFF46D9C5)
+private val Subtle = Color(0xFF9BAABD)
 
 class MainActivity : ComponentActivity() {
-    private lateinit var usbManager: UsbManager
+    private lateinit var usb: UsbManager
     private var port: UsbSerialPort? = null
-    private val worker = Executors.newSingleThreadExecutor()
+    private var vm: DmxViewModel? = null
+    private var usbDevices by mutableStateOf<List<UsbDevice>>(emptyList())
+    private var usbStatus by mutableStateOf("USB niet gescand")
     private val permissionAction = "com.jaxxcc496.dmx.USB_PERMISSION"
-    private var onStatus: ((String) -> Unit)? = null
-    private var onDevices: ((List<UsbDevice>) -> Unit)? = null
-    private var onConnected: ((Boolean) -> Unit)? = null
 
-    private val permissionReceiver = object : BroadcastReceiver() {
+    private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == permissionAction) {
-                val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
-                if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) {
-                    openDevice(device)
-                } else onStatus?.invoke("USB-toestemming geweigerd")
-            }
+            if (intent.action != permissionAction) return
+            @Suppress("DEPRECATION")
+            val device = intent.getParcelableExtra<UsbDevice>(UsbManager.EXTRA_DEVICE)
+            if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && device != null) openUsb(device)
+            else usbStatus = "USB-toestemming geweigerd"
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        usbManager = getSystemService(Context.USB_SERVICE) as UsbManager
-        registerReceiver(permissionReceiver, IntentFilter(permissionAction), RECEIVER_NOT_EXPORTED)
-        setContent { DmxScreen(::scanDevices, ::connectDevice, ::sendChannels, ::disconnect, this) }
+        usb = getSystemService(Context.USB_SERVICE) as UsbManager
+        registerReceiver(receiver, IntentFilter(permissionAction), RECEIVER_NOT_EXPORTED)
+        val model = DmxViewModel(application)
+        vm = model
+        setContent { DmxStudioApp(model, usbDevices, usbStatus, ::scanUsb, ::requestUsb, ::disconnectUsb) }
     }
 
-    private fun scanDevices() {
-        val drivers = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager)
-        val devices = drivers.map { it.device }
-        onDevices?.invoke(devices)
-        onStatus?.invoke(if (devices.isEmpty()) "Geen ondersteunde USB-serial adapter gevonden" else "${devices.size} adapter(s) gevonden")
+    private fun scanUsb() {
+        usbDevices = UsbSerialProber.getDefaultProber().findAllDrivers(usb).map { it.device }
+        usbStatus = if (usbDevices.isEmpty()) "Geen ondersteunde USB-serial adapter gevonden" else "${usbDevices.size} USB-adapter(s) gevonden"
     }
 
-    private fun connectDevice(device: UsbDevice) {
-        if (usbManager.hasPermission(device)) openDevice(device) else {
-            val pi = PendingIntent.getBroadcast(this, 0, Intent(permissionAction).setPackage(packageName), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            usbManager.requestPermission(device, pi)
+    private fun requestUsb(device: UsbDevice) {
+        if (usb.hasPermission(device)) openUsb(device) else {
+            val intent = PendingIntent.getBroadcast(this, 0, Intent(permissionAction).setPackage(packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+            usb.requestPermission(device, intent)
         }
     }
 
-    private fun openDevice(device: UsbDevice) {
+    private fun openUsb(device: UsbDevice) {
         try {
-            val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usbManager).firstOrNull { it.device.deviceId == device.deviceId }
-                ?: throw IllegalStateException("Geen passende USB-serial driver")
-            val connection = usbManager.openDevice(device) ?: throw IllegalStateException("Kan USB-apparaat niet openen")
+            val driver = UsbSerialProber.getDefaultProber().findAllDrivers(usb).first { it.device.deviceId == device.deviceId }
+            val connection = usb.openDevice(device) ?: error("USB-apparaat openen mislukt")
             val selected = driver.ports.first()
             selected.open(connection)
             selected.setParameters(250000, 8, UsbSerialPort.STOPBITS_2, UsbSerialPort.PARITY_NONE)
-            try { port?.close() } catch (_: Exception) {}
+            port?.close()
             port = selected
-            onConnected?.invoke(true)
-            onStatus?.invoke("Verbonden. Live DMX wordt verzonden.")
+            vm?.setOutput(UsbSerialDmxOutput(selected, "${device.manufacturerName ?: "USB"} • ${device.productName ?: "DMX-interface"}"))
+            usbStatus = "USB verbonden"
         } catch (e: Exception) {
-            onStatus?.invoke("Verbindingsfout: ${e.message}")
+            usbStatus = "Verbindingsfout: ${e.message}"
         }
     }
 
-    // One DMX frame: start code (0) followed by 512 channel values.
-    private fun sendChannels(values: IntArray) {
-        val active = port ?: return
-        val packet = ByteArray(513)
-        for (i in 0 until 512) packet[i + 1] = values[i].coerceIn(0, 255).toByte()
-        worker.execute {
-            try {
-                active.setBreak(true)
-                Thread.sleep(1)
-                active.setBreak(false)
-                Thread.sleep(1)
-                active.write(packet, 250)
-            } catch (e: Exception) {
-                runOnUiThread { onStatus?.invoke("DMX verzenden mislukt: ${e.message}") }
-            }
-        }
-    }
-
-    private fun disconnect() {
-        try { port?.close() } catch (_: Exception) {}
+    private fun disconnectUsb() {
+        vm?.setOutput(null)
+        runCatching { port?.close() }
         port = null
-        onConnected?.invoke(false)
-        onStatus?.invoke("Niet verbonden")
+        usbStatus = "Losgekoppeld"
     }
 
     override fun onDestroy() {
-        disconnect()
-        unregisterReceiver(permissionReceiver)
-        worker.shutdownNow()
+        disconnectUsb()
+        unregisterReceiver(receiver)
         super.onDestroy()
     }
+}
 
-    @Composable
-    private fun DmxScreen(
-        scan: () -> Unit,
-        connect: (UsbDevice) -> Unit,
-        send: (IntArray) -> Unit,
-        disconnect: () -> Unit,
-        activity: MainActivity
-    ) {
-        var devices by remember { mutableStateOf(emptyList<UsbDevice>()) }
-        var selected by remember { mutableStateOf<UsbDevice?>(null) }
-        var status by remember { mutableStateOf("Niet verbonden") }
-        var connected by remember { mutableStateOf(false) }
-        var channels by remember { mutableStateOf(IntArray(512)) }
-        var redChannel by remember { mutableIntStateOf(1) }
-        var greenChannel by remember { mutableIntStateOf(2) }
-        var blueChannel by remember { mutableIntStateOf(3) }
-        var manualChannel by remember { mutableIntStateOf(1) }
-        var manualValue by remember { mutableFloatStateOf(0f) }
-        var master by remember { mutableFloatStateOf(1f) }
-        var red by remember { mutableFloatStateOf(255f) }
-        var green by remember { mutableFloatStateOf(0f) }
-        var blue by remember { mutableFloatStateOf(0f) }
-        var presetName by remember { mutableStateOf("") }
-        val preferences = remember { activity.getSharedPreferences("dmx_presets", Context.MODE_PRIVATE) }
-        val presets: SnapshotStateList<ColorPreset> = remember {
-            val loaded = preferences.getStringSet("colors", emptySet()).orEmpty().mapNotNull { item ->
-                val p = item.split("|")
-                if (p.size == 4) p[0].let { name ->
-                    ColorPreset(name, p[1].toIntOrNull() ?: return@mapNotNull null,
-                        p[2].toIntOrNull() ?: return@mapNotNull null,
-                        p[3].toIntOrNull() ?: return@mapNotNull null)
-                } else null
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DmxStudioApp(
+    vm: DmxViewModel,
+    devices: List<UsbDevice>,
+    usbStatus: String,
+    scanUsb: () -> Unit,
+    requestUsb: (UsbDevice) -> Unit,
+    disconnectUsb: () -> Unit
+) {
+    val state by vm.state.collectAsState()
+    var tab by remember { mutableIntStateOf(0) }
+    var selectedFixture by remember { mutableStateOf("") }
+    var searchChannel by remember { mutableStateOf("1") }
+    var lookName by remember { mutableStateOf("") }
+    var red by remember { mutableFloatStateOf(235f) }
+    var green by remember { mutableFloatStateOf(245f) }
+    var blue by remember { mutableFloatStateOf(255f) }
+    var opalIntensity by remember { mutableFloatStateOf(.72f) }
+    var opalSoftness by remember { mutableFloatStateOf(.68f) }
+    var opalShimmer by remember { mutableFloatStateOf(.12f) }
+    var fixtureName by remember { mutableStateOf("Mijn lamp") }
+    var fixtureStart by remember { mutableStateOf("1") }
+    var fixtureMode by remember { mutableStateOf(FixtureMode.RGB) }
+    var sceneName by remember { mutableStateOf("") }
+
+    val fixture = state.fixtures.firstOrNull { it.id == selectedFixture } ?: state.fixtures.firstOrNull()
+    val preview = Color(red / 255f, green / 255f, blue / 255f)
+
+    MaterialTheme(colorScheme = darkColorScheme(
+        primary = Accent, secondary = Color(0xFFFFB45C), background = Bg,
+        surface = Panel, onBackground = Color.White, onSurface = Color.White
+    )) {
+        Scaffold(
+            containerColor = Bg,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("DMX STUDIO", fontWeight = FontWeight.Black, letterSpacing = 1.4.sp)
+                            Text(if (state.demo) "DEMO LOOPBACK" else state.outputName, fontSize = 11.sp, color = Subtle)
+                        }
+                    },
+                    actions = {
+                        Surface(color = if (state.connected) Color(0xFF123D37) else Color(0xFF392B20), shape = RoundedCornerShape(20.dp)) {
+                            Text(if (state.connected) "● LIVE" else "● OFFLINE", Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                color = if (state.connected) Accent else Color(0xFFFFC078), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Spacer(Modifier.width(12.dp))
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = Bg)
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = Panel) {
+                    listOf("Kanalen", "Kleuren", "Fixtures", "Scènes", "USB").forEachIndexed { index, label ->
+                        val icon = when(index) { 0 -> Icons.Default.Tune; 1 -> Icons.Default.Palette; 2 -> Icons.Default.Lightbulb; 3 -> Icons.Default.AutoAwesome; else -> Icons.Default.Usb }
+                        NavigationBarItem(selected = tab == index, onClick = { tab = index }, icon = { Icon(icon, null) }, label = { Text(label, fontSize = 10.sp) })
+                    }
+                }
+            },
+            floatingActionButton = {
+                if (tab != 4) FloatingActionButton(onClick = { vm.blackout() }, containerColor = Color(0xFFB63D4A), contentColor = Color.White) {
+                    Icon(Icons.Default.PowerSettingsNew, contentDescription = "Blackout")
+                }
             }
-            mutableStateListOf<ColorPreset>().also { it.addAll(loaded) }
-        }
-
-        activity.onStatus = { status = it }
-        activity.onDevices = { devices = it; if (selected == null) selected = it.firstOrNull() }
-        activity.onConnected = { connected = it }
-
-        fun applyRgb(r: Float, g: Float, b: Float, dimmer: Float = master) {
-            red = r.coerceIn(0f, 255f)
-            green = g.coerceIn(0f, 255f)
-            blue = b.coerceIn(0f, 255f)
-            val next = channels.copyOf()
-            next[redChannel - 1] = (red * dimmer).toInt()
-            next[greenChannel - 1] = (green * dimmer).toInt()
-            next[blueChannel - 1] = (blue * dimmer).toInt()
-            channels = next
-        }
-
-        // Keep sending the latest channel values while connected; sliders and presets update live.
-        val latestChannels by rememberUpdatedState(channels)
-        LaunchedEffect(connected) {
-            while (connected) {
-                send(latestChannels.copyOf())
-                delay(40)
-            }
-        }
-
-        MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xFF35D0BA), secondary = Color(0xFFFFB74D), background = Color(0xFF101318), surface = Color(0xFF1A2028))) {
-            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Text("DMX CONTROLLER", style = MaterialTheme.typography.headlineSmall, color = Color(0xFF35D0BA))
-                    Text("USB • DMX512 • 512 kanalen", color = Color.LightGray)
-                    Card {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("USB-VERBINDING", style = MaterialTheme.typography.titleMedium)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { scan() }) { Text("Scan USB") }
-                                OutlinedButton(onClick = { disconnect() }, enabled = connected) { Text("Loskoppelen") }
-                            }
-                            devices.forEach { device ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(selected = selected?.deviceId == device.deviceId, onClick = { selected = device })
-                                    Text("${device.manufacturerName ?: "USB"} • ${device.productName ?: "DMX adapter"}", Modifier.weight(1f))
-                                    Button(onClick = { connect(device) }, enabled = !connected) { Text("Connect") }
-                                }
-                            }
-                            Text(status, color = if (connected) Color(0xFF35D0BA) else Color.LightGray)
-                        }
-                    }
-                    Card {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("RGB-LAMP — LIVE KLEUR", style = MaterialTheme.typography.titleMedium)
-                            Box(Modifier.fillMaxWidth().height(70.dp).background(Color(red / 255f, green / 255f, blue / 255f)))
-                            Text("Kies zelf welk DMX-kanaal elke kleur gebruikt (1–512).", color = Color.LightGray)
-                            ChannelNumberInput("DMX-kanaal ROOD", redChannel, { redChannel = it; applyRgb(red, green, blue) })
-                            ColorSlider("ROOD", red, { applyRgb(it, green, blue) }, Color(0xFFFF5C62))
-                            ChannelNumberInput("DMX-kanaal GROEN", greenChannel, { greenChannel = it; applyRgb(red, green, blue) })
-                            ColorSlider("GROEN", green, { applyRgb(red, it, blue) }, Color(0xFF54D68B))
-                            ChannelNumberInput("DMX-kanaal BLAUW", blueChannel, { blueChannel = it; applyRgb(red, green, blue) })
-                            ColorSlider("BLAUW", blue, { applyRgb(red, green, it) }, Color(0xFF579BFF))
-                            if (setOf(redChannel, greenChannel, blueChannel).size != 3) {
-                                Text("Kies drie verschillende kanalen voor RGB.", color = Color(0xFFFFB74D))
-                            }
-                            Text("Master dimmer: ${(master * 100).toInt()}%")
-                            Slider(master, { master = it; applyRgb(red, green, blue, it) }, valueRange = 0f..1f)
-                            Text("Kleurenknoppen", style = MaterialTheme.typography.titleSmall)
-                            Text("Tik op een kleur om hem direct toe te passen:")
-                            if (presets.isEmpty()) Text("Nog geen opgeslagen kleuren.")
-                            presets.forEachIndexed { index, preset ->
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(
-                                        onClick = { applyRgb(preset.red.toFloat(), preset.green.toFloat(), preset.blue.toFloat()) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(preset.red / 255f, preset.green / 255f, preset.blue / 255f)),
-                                        modifier = Modifier.weight(1f)
-                                    ) { Text(preset.name, color = if (preset.red + preset.green + preset.blue > 380) Color.Black else Color.White) }
-                                    TextButton(onClick = {
-                                        presets.removeAt(index)
-                                        preferences.edit().putStringSet("colors", presets.map { "${it.name}|${it.red}|${it.green}|${it.blue}" }.toSet()).apply()
-                                    }) { Text("Verwijder") }
-                                }
-                            }
-                            OutlinedTextField(
-                                value = presetName,
-                                onValueChange = { presetName = it },
-                                label = { Text("Naam nieuwe kleurenknop") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val name = presetName.trim().ifBlank { "Kleur ${presets.size + 1}" }.replace("|", " ")
-                                    presets.add(ColorPreset(name, red.toInt(), green.toInt(), blue.toInt()))
-                                    preferences.edit().putStringSet("colors", presets.map { "${it.name}|${it.red}|${it.green}|${it.blue}" }.toSet()).apply()
-                                    presetName = ""
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text("+ Bewaar als kleurenknop") }
-                        }
-                    }
-                    Card {
-                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("HANDMATIG DMX-KANAAL", style = MaterialTheme.typography.titleMedium)
-                            Text("Selecteer één kanaal uit 1 t/m 512 en verander alleen dat kanaal.", color = Color.LightGray)
-                            ChannelNumberInput("Geselecteerd kanaal", manualChannel, {
-                                manualChannel = it
-                                manualValue = channels[it - 1].toFloat()
-                            })
-                            Text("Waarde: ${manualValue.toInt()} / 255")
-                            Slider(manualValue, {
-                                manualValue = it
-                                val copy = channels.copyOf()
-                                copy[manualChannel - 1] = it.toInt()
-                                channels = copy
-                            }, valueRange = 0f..255f)
-                        }
-                    }
-                    Button(onClick = {
-                        channels = IntArray(512)
-                        red = 0f; green = 0f; blue = 0f; master = 0f
-                    }, enabled = connected, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB3261E)), modifier = Modifier.fillMaxWidth()) { Text("BLACKOUT — ALLES UIT") }
-                    Text("Als de lamp nog niet reageert, kan jouw USB-DMX-interface een eigen protocol nodig hebben. Stuur dan een foto of het merk/model van de adapter.", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+        ) { padding ->
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                when (tab) {
+                    0 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
+                    1 -> ColorsScreen(state, vm, fixture, selectedFixture, { selectedFixture = it },
+                        red, { red = it }, green, { green = it }, blue, { blue = it },
+                        lookName, { lookName = it }, opalIntensity, { opalIntensity = it },
+                        opalSoftness, { opalSoftness = it }, opalShimmer, { opalShimmer = it })
+                    2 -> FixturesScreen(state, vm, fixtureName, { fixtureName = it }, fixtureStart, { fixtureStart = it },
+                        fixtureMode, { fixtureMode = it })
+                    3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
+                    else -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
                 }
             }
         }
     }
+}
 
-
-    @Composable
-    private fun ChannelNumberInput(label: String, value: Int, onValue: (Int) -> Unit) {
-        var text by remember(value) { mutableStateOf(value.toString()) }
-        OutlinedTextField(
-            value = text,
-            onValueChange = { raw ->
-                val digits = raw.filter { it.isDigit() }.take(3)
-                text = digits
-                digits.toIntOrNull()?.let { if (it in 1..512) onValue(it) }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(label) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-        )
+@Composable
+private fun PanelCard(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 15.sp)
+            if (subtitle != null) Text(subtitle, color = Subtle, fontSize = 11.sp)
+            content()
+        }
     }
+}
 
-    @Composable
-    private fun ColorSlider(label: String, value: Float, change: (Float) -> Unit, tint: Color) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(label, Modifier.width(65.dp))
-            Slider(value, change, Modifier.weight(1f), valueRange = 0f..255f)
-            Text(value.toInt().toString(), Modifier.width(32.dp))
+@Composable
+private fun ChannelsScreen(state: DmxUiState, vm: DmxViewModel, search: String, setSearch: (String) -> Unit) {
+    val bank = state.selectedBank
+    val first = bank * 16 + 1
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PanelCard("512 DMX-KANALEN", "Kies een bank en bedien elk kanaal afzonderlijk.") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(search, setSearch, Modifier.weight(1f), label = { Text("Ga naar kanaal (1–512)") },
+                        singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    Spacer(Modifier.width(8.dp))
+                    Button(onClick = { search.toIntOrNull()?.let { vm.setBank((it.coerceIn(1,512)-1)/16) } }) { Text("Ga") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("1–16", "17–32", "33–48", "49–64").forEachIndexed { i, label ->
+                        FilterChip(selected = bank == i, onClick = { vm.setBank(i) }, label = { Text(label) })
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { vm.setBank((bank - 1).coerceAtLeast(0)) }) { Text("←") }
+                    Text("Bank ${bank + 1}  •  kanalen $first–${(first + 15).coerceAtMost(512)}", Modifier.weight(1f).align(Alignment.CenterVertically), color = Subtle)
+                    OutlinedButton(onClick = { vm.setBank((bank + 1).coerceAtMost(31)) }) { Text("→") }
+                }
+            }
+        }
+        items((first..(first + 15).coerceAtMost(512)).toList()) { channel ->
+            val value = state.universe[channel]
+            PanelCard("CH ${channel.toString().padStart(3,'0')}", "Waarde $value / 255  •  ${(value * 100 / 255)}%") {
+                Slider(value.toFloat(), { vm.setChannel(channel, it.toInt()) }, valueRange = 0f..255f)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { vm.setChannel(channel, 0) }) { Text("ZERO") }
+                    Spacer(Modifier.width(8.dp))
+                    var flashHeld by remember(channel) { mutableStateOf(false) }
+                    Button(
+                        onClick = {},
+                        modifier = Modifier.pointerInput(channel) {
+                            detectTapGestures(onPress = {
+                                flashHeld = true; vm.flash(channel, true)
+                                tryAwaitRelease()
+                                flashHeld = false; vm.flash(channel, false)
+                            })
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = if (flashHeld) Accent else Color(0xFF263747))
+                    ) { Text("FLASH", color = if (flashHeld) Color.Black else Color.White) }
+                    Spacer(Modifier.weight(1f))
+                    Text("$value", color = Accent, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorsScreen(
+    state: DmxUiState, vm: DmxViewModel, fixture: FixturePatch?, selectedFixture: String, setFixture: (String) -> Unit,
+    red: Float, setRed: (Float) -> Unit, green: Float, setGreen: (Float) -> Unit, blue: Float, setBlue: (Float) -> Unit,
+    name: String, setName: (String) -> Unit, intensity: Float, setIntensity: (Float) -> Unit,
+    softness: Float, setSoftness: (Float) -> Unit, shimmer: Float, setShimmer: (Float) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PanelCard("KLEURSTUDIO", "Kies een fixture. Je kleur wordt direct naar de gekoppelde DMX-kanalen geschreven.") {
+                if (state.fixtures.isEmpty()) Text("Maak eerst een fixture aan op het tabblad Fixtures.", color = Subtle)
+                else state.fixtures.forEach { f ->
+                    FilterChip(selected = fixture?.id == f.id, onClick = { setFixture(f.id) }, label = { Text("${f.name} • CH ${f.startChannel} • ${f.mode}") })
+                }
+                Box(Modifier.fillMaxWidth().height(64.dp).background(Color(red/255f, green/255f, blue/255f), RoundedCornerShape(14.dp)))
+                Text("ROOD  ${red.toInt()}", color = Color(0xFFFF7777))
+                Slider(red, setRed, valueRange = 0f..255f)
+                Text("GROEN  ${green.toInt()}", color = Color(0xFF70E49A))
+                Slider(green, setGreen, valueRange = 0f..255f)
+                Text("BLAUW  ${blue.toInt()}", color = Color(0xFF78AFFF))
+                Slider(blue, setBlue, valueRange = 0f..255f)
+                Button(onClick = { fixture?.let { vm.applyLook(SavedLook("custom","Eigen kleur",red.toInt(),green.toInt(),blue.toInt()),it) } },
+                    modifier = Modifier.fillMaxWidth(), enabled = fixture != null) { Text("PAS KLEUR TOE") }
+                OutlinedTextField(name, setName, Modifier.fillMaxWidth(), label = { Text("Naam van kleur") }, singleLine = true)
+                OutlinedButton(onClick = { vm.makeLook(name.ifBlank { "Mijn kleur" }, red.toInt(), green.toInt(), blue.toInt()) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.BookmarkAdd, null); Spacer(Modifier.width(8.dp)); Text("Bewaar kleur")
+                }
+            }
+        }
+        item {
+            PanelCard("OPALAAN • PARELMOER", "Zacht melkachtig wit met subtiele cyaan-, blauwe en roze nuances.") {
+                Text("Intensiteit ${(intensity*100).toInt()}%", color = Subtle)
+                Slider(intensity, setIntensity, valueRange = 0f..1f)
+                Text("Zachtheid ${(softness*100).toInt()}%", color = Subtle)
+                Slider(softness, setSoftness, valueRange = 0f..1f)
+                Text("Langzame glans ${(shimmer*100).toInt()}%", color = Subtle)
+                Slider(shimmer, setShimmer, valueRange = 0f..0.4f)
+                Button(onClick = { vm.applyOpal(fixture, intensity, softness, shimmer) }, modifier = Modifier.fillMaxWidth(), enabled = fixture != null) {
+                    Icon(Icons.Default.AutoAwesome, null); Spacer(Modifier.width(8.dp)); Text("PAS OPALAAN TOE")
+                }
+                OutlinedButton(onClick = { vm.saveLook(opalLook(intensity, softness, shimmer).copy(id = java.util.UUID.randomUUID().toString(), name = "Opalaan")) }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Bewaar opalaan-instellingen")
+                }
+            }
+        }
+        item { Text("OPGESLAGEN KLEUREN", fontWeight = FontWeight.Bold, color = Color.White) }
+        items(state.looks) { look ->
+            PanelCard(look.name, if (look.opal) "Opalaan-preset" else "RGB-preset") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).background(Color(look.red/255f, look.green/255f, look.blue/255f), RoundedCornerShape(10.dp)))
+                    Spacer(Modifier.width(10.dp))
+                    Button(onClick = { vm.applyLook(look, fixture) }, enabled = fixture != null, modifier = Modifier.weight(1f)) { Text("TOEPASSEN") }
+                    IconButton(onClick = { vm.deleteLook(look.id) }) { Icon(Icons.Default.Delete, "Verwijderen", tint = Color(0xFFFF8080)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FixturesScreen(
+    state: DmxUiState, vm: DmxViewModel, name: String, setName: (String) -> Unit,
+    start: String, setStart: (String) -> Unit, mode: FixtureMode, setMode: (FixtureMode) -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PanelCard("FIXTURE PATCH", "Koppel een lamp aan een startkanaal en een kanaalindeling.") {
+                OutlinedTextField(name, setName, Modifier.fillMaxWidth(), label = { Text("Naam lamp / fixture") }, singleLine = true)
+                OutlinedTextField(start, setStart, Modifier.fillMaxWidth(), label = { Text("Startkanaal (1–512)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Text("Kanaalindeling", color = Subtle)
+                FixtureMode.values().forEach { option ->
+                    FilterChip(selected = mode == option, onClick = { setMode(option) },
+                        label = { Text("${option.name}: ${option.labels.joinToString(" – ")}") })
+                }
+                Button(onClick = { vm.addFixture(name.ifBlank { "Fixture ${state.fixtures.size+1}" }, start.toIntOrNull() ?: 1, mode) },
+                    modifier = Modifier.fillMaxWidth()) { Text("FIXTURE TOEVOEGEN") }
+            }
+        }
+        items(state.fixtures) { f ->
+            PanelCard(f.name, "Start CH ${f.startChannel} • ${f.mode.labels.joinToString(" / ")}") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${f.channelCount} kanalen", color = Subtle, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { vm.deleteFixture(f.id) }) { Icon(Icons.Default.Delete, "Verwijderen", tint = Color(0xFFFF8080)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScenesScreen(state: DmxUiState, vm: DmxViewModel, name: String, setName: (String) -> Unit) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PanelCard("SCÈNES", "Bewaar de volledige DMX-universe (512 kanalen) en roep hem later terug.") {
+                OutlinedTextField(name, setName, Modifier.fillMaxWidth(), label = { Text("Naam van scène") }, singleLine = true)
+                Button(onClick = { vm.saveScene(name.ifBlank { "Scène ${state.scenes.size+1}" }); setName("") }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Save, null); Spacer(Modifier.width(8.dp)); Text("HUIDIGE LICHTSTAND OPSLAAN")
+                }
+            }
+        }
+        items(state.scenes) { scene ->
+            PanelCard(scene.name, "${scene.values.count { it > 0 }} actieve kanaalwaarden") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { vm.recallScene(scene) }, modifier = Modifier.weight(1f)) { Text("OPROEPEN") }
+                    IconButton(onClick = { vm.deleteScene(scene.id) }) { Icon(Icons.Default.Delete, "Verwijderen", tint = Color(0xFFFF8080)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UsbScreen(
+    state: DmxUiState, vm: DmxViewModel, devices: List<UsbDevice>, usbStatus: String,
+    scan: () -> Unit, connect: (UsbDevice) -> Unit, disconnect: () -> Unit
+) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            PanelCard("USB / DMX512", "USB-OTG • 250.000 baud • 8 data bits • 2 stopbits • geen parity") {
+                Text(usbStatus, color = Subtle)
+                Button(onClick = scan, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Default.Search, null); Spacer(Modifier.width(8.dp)); Text("SCAN USB-APPARATEN") }
+                devices.forEach { device ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(device.productName ?: "USB DMX-interface", fontWeight = FontWeight.Bold)
+                            Text(device.manufacturerName ?: "USB-serial", color = Subtle, fontSize = 11.sp)
+                        }
+                        Button(onClick = { connect(device) }) { Text("VERBIND") }
+                    }
+                    HorizontalDivider(color = Color(0xFF344151))
+                }
+                OutlinedButton(onClick = disconnect, modifier = Modifier.fillMaxWidth()) { Text("USB LOSKOPPELEN") }
+                Text("Status: ${state.status}", color = if (state.connected) Accent else Color(0xFFFFC078))
+                Text("Uitvoer: ${state.outputName}", color = Subtle, fontSize = 11.sp)
+            }
+        }
+        item {
+            PanelCard("VERVERSING", "Instelbare DMX-uitvoerfrequentie (30–44 Hz).") {
+                Text("${state.refreshRate} Hz", color = Accent, fontWeight = FontWeight.Bold)
+                Slider(state.refreshRate.toFloat(), { vm.setRefreshRate(it.toInt()) }, valueRange = 30f..44f, steps = 13)
+            }
+        }
+        item {
+            PanelCard("DEMO / LOOPBACK", "Test kleuren, faders, fixtures en scènes zonder USB-dongle.") {
+                Button(onClick = { vm.setOutput(DemoDmxOutput()) }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("START DEMO-MODUS")
+                }
+                OutlinedButton(onClick = { vm.setOutput(null) }, modifier = Modifier.fillMaxWidth()) { Text("STOP DEMO / OUTPUT") }
+                if (state.demo) Text("Demo actief • wijzigingen worden lokaal gesimuleerd.", color = Accent)
+            }
+        }
+        item {
+            Text("Let op: generieke USB-serial werkt alleen met interfaces die raw DMX via 250k 8N2 en break ondersteunen. Sommige USB-DMX-dongles vereisen een specifiek protocol of een aparte driver.", color = Subtle, fontSize = 11.sp)
         }
     }
 }
