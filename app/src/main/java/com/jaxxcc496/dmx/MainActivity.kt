@@ -158,14 +158,15 @@ private fun DmxStudioApp(
         primary = accent, secondary = Color(0xFFFFB45C), background = Bg,
         surface = Panel, onBackground = Color.White, onSurface = Color.White
     )) {
+        // In tablet mode, the home dashboard already contains tiles for Colors,
+        // Fixtures, Scenes, Channels and USB. Keep only destinations not on Home here.
         val navItems = if (smartHome) {
-            listOf("Start", "Kleuren", "Fixtures", "Scènes", "Kanalen", "USB", "Instellingen")
+            listOf("Start", "Instellingen")
         } else {
             listOf("Kanalen", "Kleuren", "Fixtures", "Scènes", "USB", "Instellingen")
         }
         val navIcons = if (smartHome) {
-            listOf(Icons.Default.Home, Icons.Default.Palette, Icons.Default.Lightbulb,
-                Icons.Default.AutoAwesome, Icons.Default.Tune, Icons.Default.Usb, Icons.Default.Settings)
+            listOf(Icons.Default.Home, Icons.Default.Settings)
         } else {
             listOf(Icons.Default.Tune, Icons.Default.Palette, Icons.Default.Lightbulb,
                 Icons.Default.AutoAwesome, Icons.Default.Usb, Icons.Default.Settings)
@@ -201,9 +202,12 @@ private fun DmxStudioApp(
             bottomBar = {
                 NavigationBar(containerColor = Panel) {
                     navItems.forEachIndexed { index, label ->
-                        NavigationBarItem(selected = tab == index, onClick = { tab = index },
+                        val destination = if (smartHome) {
+                            if (index == 0) 0 else 6
+                        } else index
+                        NavigationBarItem(selected = tab == destination, onClick = { tab = destination },
                             icon = { Icon(navIcons[index], null) },
-                            label = { Text(label, fontSize = if (smartHome) 9.sp else 10.sp, maxLines = 1) })
+                            label = { Text(label, fontSize = if (smartHome) 11.sp else 10.sp, maxLines = 1) })
                     }
                 }
             },
