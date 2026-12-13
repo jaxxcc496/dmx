@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
@@ -20,6 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+
+private val ShowAccent = Color(0xFF65D6C5)
+private val ShowSubtle = Color(0xFF9AA8B8)
+private val ShowPanel = Color(0xFF202A38)
 
 private data class LightShowPreset(
     val id: String,
@@ -64,19 +67,19 @@ fun LightShowScreen(state: DmxUiState, vm: DmxViewModel) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("LICHTSHOW MODUS", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+            Text("LICHTSHOW MODUS", color = ShowAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
             Text("Laat je lampen automatisch bewegen", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Black)
-            Text("Kies een show en druk op Start. De app wisselt de kleuren automatisch via je ingestelde fixtures.", color = Subtle, fontSize = 13.sp)
+            Text("Kies een show en druk op Start. De app wisselt de kleuren automatisch via je ingestelde fixtures.", color = ShowSubtle, fontSize = 13.sp)
         }
         item {
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(22.dp)) {
+            Card(colors = CardDefaults.cardColors(containerColor = ShowPanel), shape = RoundedCornerShape(22.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(54.dp).background(preview, RoundedCornerShape(16.dp)))
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(selected.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text(if (running) "SHOW ACTIEF" else "KLAAR OM TE STARTEN", color = if (running) Accent else Subtle, fontSize = 11.sp)
+                            Text(if (running) "SHOW ACTIEF" else "KLAAR OM TE STARTEN", color = if (running) ShowAccent else ShowSubtle, fontSize = 11.sp)
                         }
                         Icon(Icons.Default.AutoAwesome, null, tint = preview, modifier = Modifier.size(28.dp))
                     }
@@ -90,7 +93,7 @@ fun LightShowScreen(state: DmxUiState, vm: DmxViewModel) {
                     }
                     Text("Snelheid  •  ${String.format("%.1f", speed)}×", color = Color.White, fontWeight = FontWeight.SemiBold)
                     Slider(value = speed, onValueChange = { speed = it }, valueRange = 0.5f..2.5f)
-                    Text(if (state.fixtures.isEmpty()) "Voeg eerst RGB-fixtures toe bij Lampen om deze show op je lampen te zien." else "${state.fixtures.size} fixture(s) worden aangestuurd.", color = Subtle, fontSize = 12.sp)
+                    Text(if (state.fixtures.isEmpty()) "Voeg eerst RGB-fixtures toe bij Lampen om deze show op je lampen te zien." else "${state.fixtures.size} fixture(s) worden aangestuurd.", color = ShowSubtle, fontSize = 12.sp)
                     if (!state.connected && !state.demo) Text("Je kunt de show kiezen; verbind USB-DMX om echte lampen aan te sturen.", color = Color(0xFFFFC078), fontSize = 12.sp)
                 }
             }
@@ -100,7 +103,7 @@ fun LightShowScreen(state: DmxUiState, vm: DmxViewModel) {
             val active = preset.id == selectedId
             Card(
                 modifier = Modifier.fillMaxWidth().clickable { selectedId = preset.id; step = 0 },
-                colors = CardDefaults.cardColors(containerColor = if (active) Color(0xFF263849) else Panel),
+                colors = CardDefaults.cardColors(containerColor = if (active) Color(0xFF263849) else ShowPanel),
                 shape = RoundedCornerShape(18.dp)
             ) {
                 Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -110,7 +113,7 @@ fun LightShowScreen(state: DmxUiState, vm: DmxViewModel) {
                     Spacer(Modifier.width(13.dp))
                     Column(Modifier.weight(1f)) {
                         Text(preset.name, color = Color.White, fontWeight = FontWeight.Bold)
-                        Text(preset.description, color = Subtle, fontSize = 11.sp)
+                        Text(preset.description, color = ShowSubtle, fontSize = 11.sp)
                     }
                     RadioButton(selected = active, onClick = { selectedId = preset.id; step = 0 })
                 }
