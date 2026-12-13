@@ -50,7 +50,7 @@ data class SavedLook(
     val white: Int = 0,
     val uv: Int = 0,
     val opal: Boolean = false,
-    val intensity: Float = 0.72f,
+    val intensity: Float = 1.0f,
     val softness: Float = 0.68f,
     val shimmer: Float = 0.12f
 )
