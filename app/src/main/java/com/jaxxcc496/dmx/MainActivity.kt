@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
                     Card {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("RGB-LAMP", style = MaterialTheme.typography.titleMedium)
-                            Box(Modifier.fillMaxWidth().height(62.dp).background(Color(red.toInt(), green.toInt(), blue.toInt())))
+                            Box(Modifier.fillMaxWidth().height(62.dp).background(Color(red / 255f, green / 255f, blue / 255f)))
                             Text("Startadres: $startAddress")
                             Slider(startAddress.toFloat(), { startAddress = it.toInt().coerceIn(1, 510) }, valueRange = 1f..510f, steps = 508)
                             ColorSlider("Rood", red, { red = it }, Color.Red)
