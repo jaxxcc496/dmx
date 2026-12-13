@@ -104,7 +104,7 @@ class DmxViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(universe = fixture.apply(_state.value.universe, rgbToFixtureValues(look, fixture.mode)))
     }
     fun makeLook(name: String, r: Int, g: Int, b: Int, opal: Boolean = false,
-                 intensity: Float = .72f, softness: Float = .68f, shimmer: Float = .12f) {
+                 intensity: Float = 1.0f, softness: Float = .68f, shimmer: Float = .12f) {
         saveLook(SavedLook(UUID.randomUUID().toString(), name, r, g, b,
             white = if (opal) 230 else 0, opal = opal, intensity = intensity,
             softness = softness, shimmer = shimmer))
