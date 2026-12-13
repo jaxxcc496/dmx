@@ -33,10 +33,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hoho.android.usbserial.driver.UsbSerialProber
 import com.hoho.android.usbserial.driver.UsbSerialPort
 
-private val Bg = Color(0xFF0B1017)
-private val Panel = Color(0xFF151E29)
-private val Accent = Color(0xFF46D9C5)
-private val Subtle = Color(0xFF9BAABD)
+private var Bg by mutableStateOf(Color(0xFF0B1017))
+private var Panel by mutableStateOf(Color(0xFF151E29))
+private var Accent by mutableStateOf(Color(0xFF46D9C5))
+private var Subtle by mutableStateOf(Color(0xFF9BAABD))
 
 class MainActivity : ComponentActivity() {
     private lateinit var usb: UsbManager
@@ -124,6 +124,10 @@ private fun DmxStudioApp(
     val prefs = remember { context.getSharedPreferences("dmx_ui_settings", Context.MODE_PRIVATE) }
     var interfaceMode by remember { mutableStateOf(prefs.getString("interface_mode", "AUTO") ?: "AUTO") }
     var themeMode by remember { mutableStateOf(prefs.getString("theme_mode", "MINT") ?: "MINT") }
+    Bg = Color(android.graphics.Color.parseColor(prefs.getString("background_hex", "#0B1017")))
+    Panel = Color(android.graphics.Color.parseColor(prefs.getString("panel_hex", "#151E29")))
+    Accent = Color(android.graphics.Color.parseColor(prefs.getString("accent_hex", "#46D9C5")))
+    Subtle = Color(android.graphics.Color.parseColor(prefs.getString("text_hex", "#9BAABD")))
     val smartHome = interfaceMode == "SMART_HOME" ||
         (interfaceMode == "AUTO" && configuration.screenWidthDp >= 600)
     val accent = when (themeMode) {
@@ -226,7 +230,12 @@ private fun DmxStudioApp(
                         4 -> ChannelsScreen(state, vm, searchChannel, { searchChannel = it })
                         5 -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
                         else -> SettingsScreen(interfaceMode, { interfaceMode = it; prefs.edit().putString("interface_mode", it).apply(); tab = 0 },
-                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() })
+                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() },
+                            Bg, Panel, Accent, Subtle,
+                            { Bg = it; prefs.edit().putString("background_hex", it.toArgbHex()).apply() },
+                            { Panel = it; prefs.edit().putString("panel_hex", it.toArgbHex()).apply() },
+                            { Accent = it; prefs.edit().putString("accent_hex", it.toArgbHex()).apply() },
+                            { Subtle = it; prefs.edit().putString("text_hex", it.toArgbHex()).apply() })
                     }
                 } else {
                     when (tab) {
@@ -239,7 +248,12 @@ private fun DmxStudioApp(
                         3 -> ScenesScreen(state, vm, sceneName, { sceneName = it })
                         4 -> UsbScreen(state, vm, devices, usbStatus, scanUsb, requestUsb, disconnectUsb)
                         else -> SettingsScreen(interfaceMode, { interfaceMode = it; prefs.edit().putString("interface_mode", it).apply(); tab = 0 },
-                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() })
+                            themeMode, { themeMode = it; prefs.edit().putString("theme_mode", it).apply() },
+                            Bg, Panel, Accent, Subtle,
+                            { Bg = it; prefs.edit().putString("background_hex", it.toArgbHex()).apply() },
+                            { Panel = it; prefs.edit().putString("panel_hex", it.toArgbHex()).apply() },
+                            { Accent = it; prefs.edit().putString("accent_hex", it.toArgbHex()).apply() },
+                            { Subtle = it; prefs.edit().putString("text_hex", it.toArgbHex()).apply() })
                     }
                 }
             }
@@ -465,7 +479,10 @@ private fun HomeTile(
 @Composable
 private fun SettingsScreen(
     interfaceMode: String, setInterfaceMode: (String) -> Unit,
-    themeMode: String, setThemeMode: (String) -> Unit
+    themeMode: String, setThemeMode: (String) -> Unit,
+    backgroundColor: Color, panelColor: Color, accentColor: Color, textColor: Color,
+    setBackgroundColor: (Color) -> Unit, setPanelColor: (Color) -> Unit,
+    setAccentColor: (Color) -> Unit, setTextColor: (Color) -> Unit
 ) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -503,12 +520,79 @@ private fun SettingsScreen(
             }
         }
         item {
+            PanelCard("ACHTERGROND", "Kies zelf de kleur van de volledige app-achtergrond.") {
+                ColorEditor("Achtergrond", backgroundColor, setBackgroundColor)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Color(0xFF0B1017), Color(0xFF182333), Color(0xFF25202F), Color(0xFFF0F2F5)).forEach { c ->
+                        Box(Modifier.weight(1f).height(42.dp).background(c, RoundedCornerShape(10.dp))
+                            .then(Modifier.pointerInput(c) { detectTapGestures(onTap = { setBackgroundColor(c) }) }))
+                    }
+                }
+            }
+        }
+        item {
+            PanelCard("KAARTEN & PANELEN", "Pas de tegels, knoppenpanelen en kaarten aan.") {
+                ColorEditor("Kaartkleur", panelColor, setPanelColor)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(Color(0xFF151E29), Color(0xFF202B3A), Color(0xFF30283A), Color(0xFFF8FAFC)).forEach { c ->
+                        Box(Modifier.weight(1f).height(42.dp).background(c, RoundedCornerShape(10.dp))
+                            .then(Modifier.pointerInput(c) { detectTapGestures(onTap = { setPanelColor(c) }) }))
+                    }
+                }
+            }
+        }
+        item {
+            PanelCard("KLEUREN", "Stel accent- en tekstkleur onafhankelijk in.") {
+                ColorEditor("Accentkleur", accentColor, setAccentColor)
+                ColorEditor("Tekstkleur", textColor, setTextColor)
+            }
+        }
+        item {
+            PanelCard("THEMA-VOORINSTELLINGEN", "Snelle combinaties die je daarna zelf verder kunt aanpassen.") {
+                listOf(
+                    Triple("Middernacht", Color(0xFF0B1017), Color(0xFF151E29)),
+                    Triple("Ocean", Color(0xFF071B2B), Color(0xFF12334A)),
+                    Triple("Paars", Color(0xFF171020), Color(0xFF2B1D3D)),
+                    Triple("Licht", Color(0xFFF0F2F5), Color(0xFFFFFFFF))
+                ).forEach { (name, bg, card) ->
+                    OutlinedButton(onClick = { setBackgroundColor(bg); setPanelColor(card) }, modifier = Modifier.fillMaxWidth()) {
+                        Text(name, color = textColor)
+                    }
+                }
+            }
+        }
+        item {
             PanelCard("OVER DMX STUDIO", "Je instellingen worden automatisch op dit apparaat bewaard.") {
                 Text("DMX Studio • RGB • DMX512", color = Subtle, fontSize = 12.sp)
             }
         }
     }
 }
+
+@Composable
+private fun ColorEditor(label: String, color: Color, onColor: (Color) -> Unit) {
+    var hex by remember(label) { mutableStateOf(color.toArgbHex()) }
+    LaunchedEffect(color) { hex = color.toArgbHex() }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.size(34.dp).background(color, RoundedCornerShape(9.dp)))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+            OutlinedTextField(
+                value = hex,
+                onValueChange = { input ->
+                    hex = input.uppercase().let { if (it.startsWith("#")) it else "#$it" }
+                    runCatching { Color(android.graphics.Color.parseColor(hex)) }.onSuccess(onColor)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("HEX-kleur, bijvoorbeeld #123456") }
+            )
+        }
+    }
+}
+
+private fun Color.toArgbHex(): String =
+    "#%06X".format(android.graphics.Color.rgb((red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt()))
 
 @Composable
 private fun PanelCard(title: String, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
